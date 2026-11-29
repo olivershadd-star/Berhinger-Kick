@@ -122,7 +122,7 @@ L'élément **Browser** suit maintenant l'arborescence réelle. Haut/bas ou la r
 
 **FILE → Exporter le pattern actif en WAV** rend exactement une boucle du pattern sélectionné avec son Program, à son tempo et sa longueur de une à quatre mesures. L'export est stéréo PCM 24 bits à 48 kHz et passe par le véritable moteur : pitch, enveloppes, niveaux, panoramiques, mutes/solos, Master et quatre inserts par pad sont inclus. Le transport est arrêté à la fin de l'export.
 
-Les projets **KICKLAB 1** à **KICKLAB 15** et les kits **KICKKIT 1–3** restent lisibles. Les nouveaux projets utilisent **KICKLAB 16** pour conserver Track Automation et les lanes FX ; les nouveaux kits utilisent toujours **KICKKIT 4**. Ils ne s'ouvrent pas dans les anciennes versions. Ces formats appartiennent au portage Windows, pas à la machine KICK.
+KICK Lab ouvre les projets **KICKLAB 1–17** et les kits **KICKKIT 1–4**. Les nouveaux projets utilisent **KICKLAB 16** pour conserver les automations et **KICKLAB 17** lorsqu’un pas contient plusieurs hauteurs. Les nouveaux kits utilisent toujours **KICKKIT 4**. Ces formats sont propres au portage Windows.
 
 ## Code réutilisé et adaptations
 
@@ -162,7 +162,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 Avec MinGW-w64 : choisir le générateur `MinGW Makefiles` et `CMAKE_BUILD_TYPE=Release`. Pour tester le moteur sous Linux, omettre `-A x64` et utiliser `cmake --build build` puis `ctest --test-dir build --output-on-failure`.
 
-Les vérifications audio couvrent la lecture WAV, Reverse, les quatre couches Velocity/Cycle, les trois modes de déclenchement, Choke, Color Editor, Events et List Edit, Track Automation et FX Automation, la découpe, Pad Perform, ADSR, les trente et un effets, les quatre inserts, Next Sequence, Song, la séparation Program/Pattern, Pad Mixer/Mutes, KICKLAB 16/KICKKIT 4 et leurs migrations, le mixage, la remise en file des buffers et la continuité sous activité graphique. Les tests automatisés ne remplacent pas un essai avec la carte son et les contrôleurs MIDI de l'utilisateur.
+Les vérifications audio couvrent la lecture WAV, Reverse, les quatre couches Velocity/Cycle, les trois modes de déclenchement, Choke, Color Editor, Events et List Edit, Track Automation et FX Automation, la découpe, les accords et les durées par note, Pad Perform, ADSR, les trente et un effets, les quatre inserts, Next Sequence, Song, la séparation Program/Pattern, Pad Mixer/Mutes, KICKLAB 16–17/KICKKIT 4 et leurs migrations, le mixage, la remise en file des buffers et la continuité sous activité graphique. Les tests automatisés ne remplacent pas un essai avec la carte son et les contrôleurs MIDI de l'utilisateur.
 
 ## Licences
 
