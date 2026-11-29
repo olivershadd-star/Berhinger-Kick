@@ -2,6 +2,7 @@
 #pragma once
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -95,6 +96,11 @@ struct StepEvent {
     int probability=100;
     int ratchet=1;
     int length=1;
+};
+struct LiveMelodyNote {
+    uint64_t id=0;
+    int pad=-1,sequence=-1,step=-1;
+    explicit operator bool()const{return id!=0;}
 };
 enum class TrackAutomationParameter { Level=0, Pan=1 };
 enum class SampleEditAction { KeepRegion, Reverse, FadeIn, FadeOut };
@@ -245,6 +251,9 @@ public:
     // Records onto the running sequence, snapped to 1/4, 1/8 or 1/16.
     // note < 0 records a drum hit on pad; otherwise it records the MIDI note.
     bool recordHit(int pad,int note,int quantizeDivision,int velocity=127);
+    LiveMelodyNote pressMelody(int pad,int note,int rootNote,int velocity,int quantizeDivision,bool record);
+    bool releaseMelody(LiveMelodyNote note);
+    void finishMelodyRecording();
     void addSongStep(int sequence,int repeats);
     void editSongStep(int position,int sequence,int repeats);
     void deleteSongStep(int position);

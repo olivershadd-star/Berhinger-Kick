@@ -1,4 +1,4 @@
-KICK Lab 0.25.0 — édition de samples
+KICK Lab 0.26.0 — durée des notes mélodiques
 
 Compilation MSVC native et tests audio sur GitHub Actions : réussis.
 Test de démarrage de l’interface Windows et création des catégories de bibliothèque : réussis.
@@ -6,6 +6,8 @@ Tests moteur Linux GCC 14.2 : réussis.
 Tests Linux avec AddressSanitizer et UndefinedBehaviorSanitizer : aucun diagnostic.
 
 Scénarios : Track Automation Level/Pan et FX Automation, copie de mesure et sauvegarde KICKLAB 16 ; piste unitaire à 100 % ; piste à 50 % ; sommation cohérente de deux pistes et mesure du dépassement MIX ; atténuation Master sans fausse limitation ; gain Master réel ; surcharge de seize pistes ; limiteur −1 dBFS ; vumètres de pistes ; export WAV 24 bits sans échantillon écrêté ; lecture WAV et silence ; Copy Pad complet et indépendant ; Copy/Clear Bar sur seize pistes avec Events et automations ; Delete Pad sans altérer les patterns ; Erase Notes Drum/mélodique par plage ; Color Editor par Program et par kit ; List Edit ; Pad Mixer Level/Pan ; Pad Mutes groupés ; Events Velocity/Probability/Ratchet/Length ; capture de vélocité REC ; quatre Layers ; Reverse ; One Shot, Note On et Note Off ; Choke ; Loop Sync ; Note Repeat ; Pad Perform ; ADSR ; 31 effets ; quatre inserts ; Programs réutilisables ; patterns A–H indépendants ; Pad/Keyboard/Chords/Step ; REC quantifié ; Next Sequence ; Song ; mixage ; profils Maschine+/LPD8 portables ; migrations anciennes ; continuité audio/graphique.
+
+0.26.0 mesure la durée des notes jouées en Keyboard au relâchement des pads, des touches du PC ou d'un clavier MIDI. Le départ suit la quantification existante. Events affiche la durée de 1 à 16 pas, conservée dans le projet.
 
 0.25.0 ajoute quatre actions dans Sampling : garder la région, inverser et appliquer un fondu entrant ou sortant. Chaque édition écrit un nouveau WAV dans samples/Editions. Annuler restaure le fichier précédent et ses marqueurs pendant la session. Le kit sauvegardé retrouve le WAV édité à sa réouverture.
 

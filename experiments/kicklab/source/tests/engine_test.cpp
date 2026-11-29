@@ -199,6 +199,92 @@ void testSampleEditor(const std::filesystem::path& dir){
           std::any_of(block,block+Block*2,[](float sample){return std::abs(sample)>1e-6f;}),
           "pattern could not play its edited sample after reopening the kit");
 }
+void testMelodicRecording(const std::filesystem::path& dir){
+    Engine engine;
+    std::string error;
+    const auto source=(dir/"sustained-note.wav").u8string();
+    wav(source,Rate,1,Rate*4);
+    check(engine.load(0,source,error),error.c_str());
+    auto edit=engine.snapshot().edits[0];
+    edit.samplePlay=SamplePlayType::NoteOn;
+    engine.setEdit(0,edit);
+    engine.setPerformanceMode(PerformanceMode::Chromatic);
+    engine.setMelodicSourcePad(0);
+    engine.setRootNote(60);
+    engine.setTempo(120);
+    float block[Block*2];
+    const auto render=[&](int blocks){for(int i=0;i<blocks;++i)engine.render(block);};
+
+    engine.setPlaying(true);
+    render(1);
+    const auto held=engine.pressMelody(0,60,60,78,16,true);
+    check(held.sequence==0&&held.step==0,"first melodic note missed its quantized onset");
+    render(70);
+    check(engine.releaseMelody(held),"sustained note duration was not finalized");
+    auto state=engine.snapshot();
+    check(state.sequences[0].melody[0]==60&&state.sequences[0].melodyEvents[0].velocity==78&&
+          state.sequences[0].melodyEvents[0].length==3,"pitch, velocity or held duration was not stored");
+    engine.stop();
+    engine.setPlaying(true);
+    render(43);
+    check(engine.snapshot().active[0],"Note On sample ended before the recorded gate");
+    render(35);
+    check(!engine.snapshot().active[0],"Note On sample continued after the recorded gate");
+
+    engine.stop();
+    engine.clearPattern();
+    engine.setPlaying(true);
+    render(16);
+    const auto quantizedAhead=engine.pressMelody(0,60,60,100,16,true);
+    check(quantizedAhead.step==1,"live onset was not quantized forward");
+    render(18);
+    check(engine.snapshot().progress[0]>.02,"forward quantization retriggered the live note during capture");
+    engine.releaseMelody(quantizedAhead);
+
+    engine.stop();
+    engine.clearPattern();
+    engine.setPlaying(true);
+    render(350);
+    const auto crossing=engine.pressMelody(0,65,60,100,16,true);
+    check(crossing.step==15,"last-step note was not quantized to the last step");
+    render(70);
+    check(engine.releaseMelody(crossing)&&engine.snapshot().sequences[0].melodyEvents[15].length==3,
+          "duration was lost at the loop boundary");
+    engine.stop();
+
+    engine.clearPattern();
+    engine.setPlaying(true);
+    render(1);
+    const auto replaced=engine.pressMelody(0,60,60,100,16,true);
+    const auto replacement=engine.pressMelody(0,62,60,80,16,true);
+    render(48);
+    check(!engine.releaseMelody(replaced)&&engine.snapshot().active[0],
+          "a stale note-off cut or changed the newer note at the same step");
+    engine.setStepEvent(0,replacement.step,StepEvent{80,100,1,5},true);
+    check(!engine.releaseMelody(replacement)&&engine.snapshot().sequences[0].melodyEvents[0].length==5,
+          "a late note-off overwrote an Events edit");
+    engine.stop();
+
+    engine.clearPattern();
+    engine.setPlaying(true);
+    render(1);
+    const auto paused=engine.pressMelody(0,67,60,90,8,true);
+    render(47);
+    engine.setPlaying(false);
+    render(140);
+    check(!engine.releaseMelody(paused)&&engine.snapshot().sequences[0].melodyEvents[0].length==2,
+          "pause did not close the recorded gate at the pause point");
+    const auto project=(dir/"melodic-duration.kicklab").u8string();
+    check(engine.save(project,error)&&engine.open(project,error),error.c_str());
+    check(engine.snapshot().sequences[0].melodyEvents[0].length==2,
+          "saved project did not preserve the recorded duration");
+    engine.stop();
+    const auto tap=engine.pressMelody(0,60,60,100,16,false);
+    engine.releaseMelody(tap);
+    render(1);
+    check(std::any_of(block,block+Block*2,[](float value){return std::abs(value)>1e-5f;}),
+          "a quick Note On/Off pair was lost between audio blocks");
+}
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -226,6 +312,7 @@ int main(int argc,char**argv){try{
     auto dir=std::filesystem::absolute(argc>1?argv[1]:"test-output");std::filesystem::create_directories(dir);
     testSampleImport(dir);
     testSampleEditor(dir/"editor");
+    testMelodicRecording(dir);
     auto path=[&](const char* n){return (dir/n).u8string();};
     wav(path("mono.wav"),48000,1,300);wav(path("resample.wav"),44100,2,4410);wav(path("long.wav"),48000,2,48000);wav(path("unity.wav"),48000,2,48000,997,32760);wav(path("layer-low.wav"),48000,1,4800,220,1000);wav(path("layer-high.wav"),48000,1,4800,220,10000);rampWav(path("ramp.wav"),4800);wav(path("Bass_Loop_130BPM.wav"),48000,2,int(std::llround(48000.*240./130.)));std::filesystem::create_directories(dir/"packs"/"industrial"/"loops");auto nested=(dir/"packs"/"industrial"/"loops"/"extensible.wav").u8string();extensibleWav(nested,48000,2,4800);
     Engine e;float block[Block*2];std::string error;

@@ -956,7 +956,15 @@ bool maschineClick(int x,int y,bool right){
         if(padMode==3&&(selectLatch||surface.shift)){stepTrack=p;selectPad(p);if(selectLatch)selectLatch=false;status=L"Step — piste "+number(stepTrack+1)+L" sélectionnée.";return true;}
         if(padMode==3){dispatch({lab::SurfaceAction::StepToggle,stepTrack,p});return true;}
         if(right&&padMode==0){selectPad(p);sampleMenu();return true;}
-        dispatch({lab::SurfaceAction::PadPress,p});return true;
+        if(!right){
+            dispatch({lab::SurfaceAction::PadPress,p},&mouseMelody);
+            if(mouseMelody)SetCapture(window);
+        }else{
+            lab::LiveMelodyNote tap;
+            dispatch({lab::SurfaceAction::PadPress,p},&tap);
+            endLiveMelody(tap);
+        }
+        return true;
     }
     for(int macro=0;macro<8;++macro)if(brandMacroBox(macro).contains(x,y)){if(right){if(surface.shift||lastEffectPad<0){lpdLearnKnob=macro;status=L"LPD8 Learn — tourne le potentiomètre physique destiné à M"+number(macro+1)+L".";}else{macroTargets[macro]={lastEffectPad,lastEffectSlot,lastEffectParameter,engine.snapshot().edits[lastEffectPad].inserts[lastEffectSlot].parameters[lastEffectParameter]};saveLpdProfile();status=L"M"+number(macro+1)+L" assignée au dernier paramètre FX touché. Shift + clic droit lance le MIDI Learn.";}}else setMacroValue(macro,macroTargets[macro].value);return true;}
     for(int buttonIndex=0;buttonIndex<8;++buttonIndex)if(brandPushBox(buttonIndex).contains(x,y)){if(right){lpdLearnPad=buttonIndex;status=L"LPD8 Learn — frappe le pad physique destiné au bloc "+std::wstring(1,wchar_t(L'A'+buttonIndex))+L".";}else selectGroupBlock(buttonIndex);return true;}
@@ -1360,7 +1368,7 @@ void paintBrandPanel(HDC dc,const lab::Snapshot& snapshot){
     round(dc,identity,RGB(11,17,27),RGB(42,69,88));fill(dc,{identity.x+8,identity.y+7,identity.w-16,2},accent);
     text(dc,{identity.x+8,identity.y+12,identity.w-16,52},L"KICK",36,ink,FW_BOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     text(dc,{identity.x+8,identity.y+62,identity.w-16,18},L"ANKS Labs",12,accent,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-    text(dc,{identity.x+8,identity.y+82,identity.w-16,14},L"0.25.0",9,muted,FW_NORMAL,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    text(dc,{identity.x+8,identity.y+82,identity.w-16,14},L"0.26.0",9,muted,FW_NORMAL,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
 
     round(dc,controls,RGB(11,17,27),RGB(42,69,88));
     for(int macro=0;macro<8;++macro){const auto box=brandMacroBox(macro);const int cx=box.x+box.w/2,cy=box.y+23;const auto& target=macroTargets[macro];HBRUSH brush=CreateSolidBrush(themeButtons);HPEN edge=CreatePen(PS_SOLID,2,target.pad>=0?accent:line);auto oldB=SelectObject(dc,brush),oldP=SelectObject(dc,edge);Ellipse(dc,cx-15,cy-15,cx+15,cy+15);SelectObject(dc,oldB);SelectObject(dc,oldP);DeleteObject(brush);DeleteObject(edge);const double angle=(-135.+270.*std::clamp(target.value,0.,1.))*3.141592653589793/180.;HPEN marker=CreatePen(PS_SOLID,2,target.pad>=0?accent:muted);oldP=SelectObject(dc,marker);MoveToEx(dc,cx,cy,nullptr);LineTo(dc,cx+int(std::cos(angle)*11),cy+int(std::sin(angle)*11));SelectObject(dc,oldP);DeleteObject(marker);text(dc,{box.x,box.y+40,box.w,14},L"M"+number(macro+1),8,target.pad>=0?ink:muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}

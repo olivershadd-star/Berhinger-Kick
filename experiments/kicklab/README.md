@@ -4,7 +4,7 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
-La version 0.25.0 ajoute l'édition de la région d'un sample depuis **Sampling**. La 0.24.4 a élargi la compatibilité WAV, protégé le pad en cas d'échec d'import et corrigé l'activation accidentelle d'AUTO WRITE par des boutons MIDI.
+La version 0.26.0 enregistre la durée des notes jouées en **Keyboard** ou sur un clavier MIDI. La 0.25.0 ajoute l'édition de la région d'un sample depuis **Sampling**.
 
 La version 0.22.0 termine le lot d’édition **Step/Maschine** : les deux écrans affichent la piste, la mesure d’édition fixe, la tête de lecture et les 16 steps ; Bar 1–4, Follow, Track −/+, Copy/Paste/Duplicate/Clear Bar restent disponibles pendant Play. Les neuf emplacements vides deviennent 18 raccourcis contextuels pour Step, Pad/Kit, Pattern et Mixer. KICKMIDI 6 conserve le comportement Toggle/Gate, les Q-Links absolus travaillent par pas précis, et seule la page de pads active pilote KICK. Le Track Mixer distingue maintenant le gain du pad du niveau de piste et remet ses crêtes à zéro après un changement de gain.
 
@@ -101,7 +101,7 @@ L'import direct d'un WAV valide remet les réglages du pad à zéro et conserve 
 - Les boutons A–H du template Maschine changent les pages de notes à l'intérieur du contrôleur : ils ne sélectionnent donc pas automatiquement les banques KICK. En Pad Mode, les pages apprises déclenchent les mêmes seize pads sans changer de banque. En Keyboard, toutes les notes MIDI reçues conservent leur hauteur, ce qui permet d'utiliser ces pages comme registres/octaves. Les banques KICK A–H restent sélectionnables à la souris ou par huit autres commandes MIDI apprises.
 - Dans le Track Mixer et le Pad Mixer, la page physique 1 vise 1–8 et la page 2 vise 9–16 ; ailleurs, les Q-Links restent contextuels. Le profil `KICKMIDI 5` possède une copie portable dans `profiles/MaschinePlus.kickmidi` et relit les versions 1–4. La rotation 4D reste disponible en relatif `1/127`, `ABS` ou `63/65`.
 - Chaque apprentissage sauvegarde immédiatement le profil. `SETTINGS → Sauvegarder les profils MIDI maintenant` force l'écriture de `profiles/MaschinePlus.kickmidi` et `profiles/LPD8.kickmidi`. Le second conserve pads A–H, CC des macros et cibles FX. AppData n'est qu'une sauvegarde secondaire de Maschine ; le dossier portable reste la référence visible.
-- REC est actuellement un overdub monophonique pour Keyboard. La vélocité d'entrée est conservée ; la capture automatique de la durée Note Off, les accords polyphoniques, le mode Replace, le compte à rebours, le retour LED et l'horloge MIDI restent à porter.
+- En **Keyboard**, REC quantifie le début de la note sur la grille FOLLOW et mesure sa durée au relâchement. La durée est arrondie à la double croche, de 1 à 16 pas, et se retrouve dans **Events → Length**. Le mode de lecture **Note On** du pad source joue jusqu'à cette durée, puis applique le release de l'enveloppe. En **One Shot**, le sample continue normalement jusqu'à sa fin. La piste mélodique stocke une seule hauteur par pas.
 
 ## WAV et projets
 
