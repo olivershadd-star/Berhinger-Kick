@@ -467,7 +467,9 @@ void testKeygroups(const std::filesystem::path& dir){
     engine.stop();
 
     const auto moved=dir/"Moved keygroup samples";
-    std::filesystem::copy(library,moved,std::filesystem::copy_options::recursive);
+    std::filesystem::create_directories(moved);
+    for(const char* name:names)
+        std::filesystem::copy_file(library/name,moved/name,std::filesystem::copy_options::overwrite_existing);
     engine.selectSequence(2);
     check(engine.openKit(kit,moved.u8string(),error),error.c_str());
     snapshot=engine.snapshot();
