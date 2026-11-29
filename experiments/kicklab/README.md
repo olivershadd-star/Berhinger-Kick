@@ -4,6 +4,8 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
+La version 0.28.0 ajoute les **Keygroups multisamples**. Chaque Program Keygroup peut contenir seize zones jouables avec des WAV différents.
+
 La version 0.27.0 ajoute jusqu’à huit voix par pad mélodique. **Keyboard** et le clavier MIDI permettent de jouer plusieurs notes ensemble. **Chords** joue des triades. Chaque note d’un accord se règle dans **List Edit**.
 
 La version 0.26.0 enregistre la durée des notes jouées en **Keyboard** ou sur un clavier MIDI. La 0.25.0 ajoute l'édition de la région d'un sample depuis **Sampling**.
@@ -82,6 +84,14 @@ L'import direct d'un WAV valide remet les réglages du pad à zéro et conserve 
 - **Charger/Sauver kit** agit sur le Program actif. KICKKIT 4 conserve les quatre couches, leur comportement, le Pad Mixer Level/Pan/Mute et les modes du Color Editor ; le fichier reste un échange léger de références et réglages, jamais un pattern ni des WAV incorporés.
 - Les projets KICKLAB 1–9 sont migrés à l'ouverture. Dans un ancien projet, chaque ancienne banque A–H devient un Program distinct et chaque pattern A–H garde le lien correspondant.
 
+## Créer un instrument Keygroup
+
+1. Sur le pattern voulu, ouvre **PLUG-IN / Instance** et appuie sur **NOUV. KEYGROUP** au-dessus de l’écran B. Le nouveau Program est assigné au pattern. Si le transport tourne, attends la fin de la boucle puis ouvre **PAD EDIT**.
+2. Sur l’écran A, **P1** sélectionne la zone, **P2** règle la note d’origine du WAV, **P3** la note basse et **P4** la note haute. **CHARGER WAV** importe la première couche. **BROWSER** ouvre la bibliothèque dans l’écran B. Reviens à l’éditeur avec Échap.
+3. L’écran B règle les quatre couches de la zone. **P5** choisit la couche, **P6–P7** règlent la vélocité et **P8** règle Reverse. **WAV COUCHE** charge le WAV de la couche sélectionnée.
+4. Joue avec **Keyboard**, les pads de Maschine+ ou le clavier MIDI dédié. Dans une plage commune, l’instrument choisit la zone chargée dont la note d’origine est la plus proche. La zone de plus petit numéro est prioritaire en cas d’égalité. Une note hors plage reste silencieuse.
+5. **REC** écrit les notes dans le pattern. **SÉQ** et **List Edit** partagent ces notes. **FILE → Sauver kit** enregistre les zones et les références WAV dans un fichier `.kickkit` réutilisable.
+
 ## Pad Perform, séquences et Song
 
 - Chaque projet contient seize séquences de une à quatre mesures, en doubles croches. L'écran **Sequences** choisit la séquence, la mesure visible et la longueur.
@@ -91,7 +101,7 @@ L'import direct d'un WAV valide remet les réglages du pad à zéro et conserve 
 - **EVENTS** ouvre les propriétés du step sélectionné. Les seize pads choisissent le step sans le supprimer ; gauche/droite ou la rotation 4D avancent et reculent. **P1 Velocity** règle 1–127, **P2 Probability** 0–100 %, **P3 Ratchet** ×1–×8 et **P4 Length** 1–16 steps. Enter bascule l'événement. Les valeurs s'appliquent aussi aux notes Keyboard, et REC capture la vélocité MIDI réelle.
 - **List Edit** reprend la table de notes du firmware KICK : événements triés par Time, Pad/Note, Length, Velocity, Probability et Ratchet. Un événement peut être déplacé vers un autre step ou un autre pad/note en conservant ses données. Une destination déjà occupée est protégée. Le menu 5 et Shift + EVENTS ouvrent cette vue sans modifier le mode de lecture du pattern.
 - **NOTE REPEAT / Arp** répète le pad Drum tenu ou parcourt les notes MIDI maintenues en Keyboard. La répétition est calculée dans le moteur audio à 1/4, 1/8 ou 1/16 et ne dépend pas du rafraîchissement graphique. **CHORDS** construit une triade sur le pad choisi et la confie à ce même arpégiateur.
-- **Pad Notes / Keygroup** reprend la logique Pad Perform publiée dans KICK : modes chromatique, gamme majeure et gamme mineure, sample source et note racine. Un clic de pad, une touche AZERTY ou une note MIDI joue le même sample à une hauteur différente. La transposition change aussi la durée, sans time-stretch.
+- **Pad Notes** reprend la logique Pad Perform publiée dans KICK : modes chromatique, gamme majeure et gamme mineure, sample source et note racine. Un clic de pad, une touche AZERTY ou une note MIDI joue le sample source à une hauteur différente pour un Drum Program ou les zones du Keygroup actif. La transposition change aussi la durée, sans time-stretch.
 - **Next Sequence** affecte les séquences 1–16 aux pads. À l'arrêt, le choix est immédiat ; pendant la lecture, la nouvelle séquence est mise en attente jusqu'à la fin complète de la séquence courante.
 - **Song Editor** enchaîne jusqu'à 32 étapes, chacune composée d'une séquence et de 1 à 128 répétitions. `Lire` lance l'arrangement et s'arrête à sa fin.
 - L'écran qui possède le focus détermine le rôle contextuel des pads : samples/notes, sélection de séquence ou sélection pour Song. Le clic droit d'un pad continue à charger un WAV.
@@ -122,7 +132,7 @@ L'élément **Browser** suit maintenant l'arborescence réelle. Haut/bas ou la r
 
 **FILE → Exporter le pattern actif en WAV** rend exactement une boucle du pattern sélectionné avec son Program, à son tempo et sa longueur de une à quatre mesures. L'export est stéréo PCM 24 bits à 48 kHz et passe par le véritable moteur : pitch, enveloppes, niveaux, panoramiques, mutes/solos, Master et quatre inserts par pad sont inclus. Le transport est arrêté à la fin de l'export.
 
-KICK Lab ouvre les projets **KICKLAB 1–17** et les kits **KICKKIT 1–4**. Les nouveaux projets utilisent **KICKLAB 16** pour conserver les automations et **KICKLAB 17** lorsqu’un pas contient plusieurs hauteurs. Les nouveaux kits utilisent toujours **KICKKIT 4**. Ces formats sont propres au portage Windows.
+KICK Lab ouvre les projets **KICKLAB 1–18** et les kits **KICKKIT 1–5**. Les Keygroups multisamples sont écrits en **KICKLAB 18** dans les projets et en **KICKKIT 5** dans les kits. Les autres projets et kits conservent les formats 16–17 et 4.
 
 ## Code réutilisé et adaptations
 
@@ -141,7 +151,7 @@ Les corrections de 0.1.1 et 0.1.2 sont conservées : ordre des buffers, attente 
 
 Sortie fixe : PCM stéréo 16 bits à 48 kHz via WinMM, quatre buffers de 1 024 trames (environ 85 ms de réserve, plus le pilote). Pas d'ASIO ni de VST3 pour l'instant. Le séquenceur est quantifié au bloc de 256 trames (environ 5,33 ms), sans dérive cumulative du compteur. Le Master affiche `DSP`, la part de ce budget consommée, et `RETARDS`, le nombre de blocs ayant dépassé leur délai.
 
-Les projets polyphoniques sont sauvegardés en **KICKLAB 17**. Les projets à une hauteur par pas gardent le format 16. La version 0.27.0 ouvre les anciens projets et kits. Les progressions du Pad Perform KICK, l’automation Track Mute, les synthétiseurs et le reste du catalogue d’effets sont encore à porter.
+Les progressions du Pad Perform KICK, l’automation Track Mute, les synthétiseurs et le reste du catalogue d’effets sont encore à porter.
 
 ## Développer
 
@@ -162,7 +172,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 Avec MinGW-w64 : choisir le générateur `MinGW Makefiles` et `CMAKE_BUILD_TYPE=Release`. Pour tester le moteur sous Linux, omettre `-A x64` et utiliser `cmake --build build` puis `ctest --test-dir build --output-on-failure`.
 
-Les vérifications audio couvrent la lecture WAV, Reverse, les quatre couches Velocity/Cycle, les trois modes de déclenchement, Choke, Color Editor, Events et List Edit, Track Automation et FX Automation, la découpe, les accords et les durées par note, Pad Perform, ADSR, les trente et un effets, les quatre inserts, Next Sequence, Song, la séparation Program/Pattern, Pad Mixer/Mutes, KICKLAB 16–17/KICKKIT 4 et leurs migrations, le mixage, la remise en file des buffers et la continuité sous activité graphique. Les tests automatisés ne remplacent pas un essai avec la carte son et les contrôleurs MIDI de l'utilisateur.
+Les vérifications audio couvrent la lecture WAV, Reverse, les quatre couches Velocity/Cycle, les trois modes de déclenchement, Choke, Color Editor, Events et List Edit, Track Automation et FX Automation, la découpe, le choix des zones et couches Keygroup, les accords et les durées par note, Pad Perform, ADSR, les trente et un effets, les quatre inserts, Next Sequence, Song, la séparation Program/Pattern, Pad Mixer/Mutes, KICKLAB 16–18/KICKKIT 4–5 et leurs migrations, le mixage, la remise en file des buffers et la continuité sous activité graphique. Les tests automatisés ne remplacent pas un essai avec la carte son et les contrôleurs MIDI de l'utilisateur.
 
 ## Licences
 

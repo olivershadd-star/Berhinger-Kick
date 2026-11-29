@@ -363,6 +363,121 @@ void testPolyphonicMelody(const std::filesystem::path& dir){
             check(engine.insertStepEvent(note,0,true),"note was rejected below the polyphony limit");
     check(!engine.insertStepEvent(75,0,true),"the step polyphony limit was not enforced");
 }
+void testKeygroups(const std::filesystem::path& dir){
+    Engine engine;
+    std::string error;
+    const auto library=dir/"Keygroup samples";
+    std::filesystem::create_directories(library);
+    const std::array<double,4> pitches={220,440,880,660};
+    const std::array<const char*,4> names={"Piano C3.wav","Piano C4.wav","Piano C5.wav","Piano C4 forte.wav"};
+    for(size_t i=0;i<names.size();++i)wav((library/names[i]).u8string(),Rate,1,Rate,pitches[i],3000);
+    const int program=engine.createProgram("Piano zones",ProgramType::Keygroup);
+    check(program>=0&&engine.assignProgramToSequence(0,program),"keygroup could not be assigned");
+    engine.setPerformanceMode(PerformanceMode::Chromatic);
+    engine.setMelodicSourcePad(12);
+    engine.setRootNote(60);
+    const std::array<KeyZone,3> zones={KeyZone{48,36,55},KeyZone{60,56,67},KeyZone{72,68,84}};
+    for(int i=0;i<3;++i){
+        check(engine.load(i,(library/names[i]).u8string(),error),error.c_str());
+        check(engine.setKeyZone(i,zones[i]),"valid zone was rejected");
+        auto edit=engine.snapshot().edits[i];
+        check(edit.samplePlay==SamplePlayType::NoteOn,"loading the first sample reset Keygroup playback mode");
+        edit.release=0;
+        edit.fadeMs=0;
+        engine.setEdit(i,edit);
+    }
+    check(engine.loadLayer(1,1,(library/names[3]).u8string(),error),error.c_str());
+    check(!engine.setKeyZone(0,{48,56,55})&&!engine.setKeyZone(0,{128,10,55}),"invalid key range was accepted");
+
+    float block[Block*2]{};
+    const auto strength=[&](double frequency){
+        double cosine=0,sine=0;
+        for(int i=0;i<8;++i){
+            engine.render(block);
+            for(int frame=0;frame<Block;++frame){
+                const int index=i*Block+frame;
+                constexpr double tau=6.283185307179586;
+                const double sample=block[2*frame]*(.5-.5*std::cos(tau*index/(8*Block-1)));
+                const double phase=tau*frequency*index/Rate;
+                cosine+=sample*std::cos(phase);
+                sine+=sample*std::sin(phase);
+            }
+        }
+        return std::hypot(cosine,sine);
+    };
+    const auto forte=engine.pressMelody(12,62,48,100,16,false);
+    check(forte.pad==1&&strength(660*std::pow(2.,2./12.))>12.,"Keygroup transposition used the pattern root or wrong layer");
+    engine.releaseMelody(forte);
+    engine.render(block);
+    check(!engine.snapshot().active[1],"Keygroup Note Off did not reach the sounding zone");
+    const auto silent=engine.pressMelody(12,90,60,100,16,false);
+    check(strength(880)<.01,"an uncovered note borrowed a sample from outside its zone");
+    engine.releaseMelody(silent);
+    check(engine.setKeyZone(0,{48,36,64}),"could not create overlapping ranges");
+    const auto overlap=engine.pressMelody(12,60,60,50,16,false);
+    check(overlap.pad==1&&strength(440)>12.,"overlap did not choose the closest loaded root");
+    engine.releaseMelody(overlap);
+    check(engine.setKeyZone(0,zones[0]),"could not restore the lower zone");
+
+    engine.setPlaying(true);
+    engine.render(block);
+    const auto chord=engine.pressMelodyNotes(12,{48,60,72},60,50,16,true);
+    check(chord[0].pad==0&&chord[1].pad==1&&chord[2].pad==2,"simultaneous notes failed to route to their own zones");
+    check(chord[0].step==0&&chord[1].step==0&&chord[2].step==0,"Keygroup did not record as a single chord");
+    check(strength(220)>12.&&strength(440)>12.&&strength(880)>12.,"a Keygroup voice was missing");
+    check(engine.setKeyZone(1,{60,62,67}),"could not edit a held zone");
+    engine.releaseMelody(chord[1]);
+    engine.render(block);
+    auto snapshot=engine.snapshot();
+    check(snapshot.active[0]&&!snapshot.active[1]&&snapshot.active[2],"editing a split redirected Note Off or stopped other zones");
+    check(engine.setKeyZone(1,zones[1]),"could not restore the middle zone");
+    for(int i=0;i<25;++i)engine.render(block);
+    engine.releaseMelody(chord[0]);
+    engine.releaseMelody(chord[2]);
+    engine.stop();
+    snapshot=engine.snapshot();
+    const auto& recorded=snapshot.sequences[0];
+    check(recorded.melodyEvent(0,60)&&recorded.melodyEvent(0,60)->length==1&&
+          recorded.melodyEvent(0,48)&&recorded.melodyEvent(0,48)->length==2,
+          "Keygroup lost note lengths while recording across zones");
+    const int copy=engine.duplicateProgram(program);
+    check(copy>=0&&engine.assignProgramToSequence(1,copy),"Keygroup could not be duplicated");
+    engine.selectSequence(1);
+    check(engine.snapshot().keyZones[2].root==72,"duplicate lost the zone settings");
+    engine.selectSequence(0);
+
+    const auto project=(dir/"keygroup-18.kicklab").u8string();
+    const auto kit=(dir/"keygroup-5.kickkit").u8string();
+    check(engine.save(project,error)&&engine.saveKit(kit,library.u8string(),error),error.c_str());
+    check(engine.open(project,error),error.c_str());
+    snapshot=engine.snapshot();
+    check(snapshot.programs[program].keyZones&&snapshot.keyZones[1].low==56&&snapshot.keyZones[1].high==67
+          &&snapshot.layers[1][1].loaded&&snapshot.sequences[0].melodyEvent(0,72),
+          "project lost the keygroup map, extra layer or chord");
+    engine.setPlaying(true);
+    engine.render(block);
+    snapshot=engine.snapshot();
+    check(snapshot.active[0]&&snapshot.active[1]&&snapshot.active[2],"the reopened chord did not replay across zones");
+    engine.stop();
+    const auto exported=(dir/"keygroup-export.wav").u8string();
+    check(engine.exportCurrentPatternWav(exported,error),error.c_str());
+    check(engine.load(10,exported,error),error.c_str());
+    engine.trigger(10);
+    check(strength(220)>12.,"the WAV export lost the mapped Keygroup notes");
+    engine.stop();
+
+    const auto moved=dir/"Moved keygroup samples";
+    std::filesystem::copy(library,moved,std::filesystem::copy_options::recursive);
+    engine.selectSequence(2);
+    check(engine.openKit(kit,moved.u8string(),error),error.c_str());
+    snapshot=engine.snapshot();
+    check(snapshot.programs[snapshot.program].keyZones&&snapshot.keyZones[0].root==48
+          &&snapshot.paths[0]==(moved/names[0]).u8string()&&!snapshot.sequences[2].melodyEvent(0,48),
+          "portable kit did not restore zones and relocate the samples independently of patterns");
+    check(engine.pressMelody(12,48,60,50,16,false).pad==0&&strength(220)>12.,
+          "loaded Keygroup kit did not play");
+}
+
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -392,6 +507,7 @@ int main(int argc,char**argv){try{
     testSampleEditor(dir/"editor");
     testMelodicRecording(dir);
     testPolyphonicMelody(dir);
+    testKeygroups(dir);
     auto path=[&](const char* n){return (dir/n).u8string();};
     wav(path("mono.wav"),48000,1,300);wav(path("resample.wav"),44100,2,4410);wav(path("long.wav"),48000,2,48000);wav(path("unity.wav"),48000,2,48000,997,32760);wav(path("layer-low.wav"),48000,1,4800,220,1000);wav(path("layer-high.wav"),48000,1,4800,220,10000);rampWav(path("ramp.wav"),4800);wav(path("Bass_Loop_130BPM.wav"),48000,2,int(std::llround(48000.*240./130.)));std::filesystem::create_directories(dir/"packs"/"industrial"/"loops");auto nested=(dir/"packs"/"industrial"/"loops"/"extensible.wav").u8string();extensibleWav(nested,48000,2,4800);
     Engine e;float block[Block*2];std::string error;

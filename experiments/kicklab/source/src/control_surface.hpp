@@ -168,6 +168,7 @@ enum class DisplayModule {
     PadPerform,
     NextSequence,
     Programs,
+    Keygroups,
     Events,
     ListEdit,
     ColorEditor,

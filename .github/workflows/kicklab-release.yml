@@ -6,7 +6,7 @@ on:
       version:
         description: Version to build and publish
         required: true
-        default: 0.27.0
+        default: 0.28.0
 
 permissions:
   contents: write
@@ -62,6 +62,11 @@ jobs:
             This preview rebuilds the Windows surface around the Maschine+ layout
             while retaining the stable AudIO engine, dual KICK screens, Pad
             Edit, ADSR, four insert slots and 31 Airwindows effects.
+
+            Version 0.28.0 adds multisample Keygroup Programs with up to sixteen
+            zones, root keys, note ranges and four velocity layers per zone.
+            The same routing applies to live MIDI, pattern playback and WAV
+            export. Keygroups persist in KICKLAB 18 and portable KICKKIT 5.
 
             Version 0.27.0 plays and records up to eight voices per melodic pad.
             Chords plays simultaneous triads and Note Repeat enables arpeggios.

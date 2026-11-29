@@ -155,7 +155,58 @@ void showSurfaceInserts(int display){
     status=count>4?L"FX KICK — paramètres 1–4 sur l'écran A et 5–8 sur l'écran B.":L"Écran "+std::wstring(display?L"B":L"A")+L" — paramètres réels du slot d'effet sélectionné.";
 }
 
+void showSurfaceKeygroups(){
+    const auto snapshot=engine.snapshot();
+    if(!snapshot.programs[snapshot.program].keyZones)return;
+    if(snapshot.sequences[snapshot.sequence].mode==lab::PerformanceMode::Drum){
+        engine.setPerformanceMode(lab::PerformanceMode::Chromatic);
+        markProjectDirty();
+    }
+    padMode=1;sequencerView=false;
+    surface.bindDisplayToSelectedPad(0,lab::DisplayModule::Keygroups);
+    surface.bindDisplayToSelectedPad(1,lab::DisplayModule::Sample);
+    surface.displays[1].page=4;
+    surface.focusDisplay(0);
+    status=L"Keygroup — A choisit la zone et ses notes. B règle ses couches. KEYBOARD joue l’instrument.";
+}
+
+void selectKeyZone(int zone){
+    surface.selectPad(std::clamp(zone,0,lab::Pads-1));
+    selected=surface.selectedPad;
+}
+
+double keyZoneRatio(const lab::Snapshot& snapshot,int knob)const{
+    const auto& zone=snapshot.keyZones[selected];
+    if(knob==0)return selected/double(lab::Pads-1);
+    return (knob==1?zone.root:knob==2?zone.low:zone.high)/127.;
+}
+
+void setKeyZoneRatio(int knob,double ratio){
+    const auto snapshot=engine.snapshot();
+    if(!snapshot.programs[snapshot.program].keyZones)return;
+    ratio=std::clamp(ratio,0.,1.);
+    if(knob==0){selectKeyZone(int(std::lround(ratio*(lab::Pads-1))));return;}
+    auto zone=snapshot.keyZones[selected];
+    const int note=int(std::lround(ratio*127));
+    if(knob==1)zone.root=note;
+    else if(knob==2)zone.low=std::min(note,zone.high);
+    else zone.high=std::max(note,zone.low);
+    if(engine.setKeyZone(selected,zone))markProjectDirty();
+}
+
+void loadSurfaceLayer(int pad,int layer){
+    const auto source=choose(false,false,library);
+    if(source.empty())return;
+    std::string error;
+    if(engine.loadLayer(pad,layer,utf8(source),error)){
+        markProjectDirty();
+        status=L"Couche "+number(layer+1)+L" chargée : "+std::filesystem::path(source).filename().wstring();
+    }else status=L"Couche non chargée : "+wide(error);
+}
+
 void showSurfaceProgram(int display){
+    const auto snapshot=engine.snapshot();
+    if(snapshot.programs[snapshot.program].keyZones){showSurfaceKeygroups();return;}
     display=std::clamp(display,0,1);surface.bindDisplayToSelectedPad(display,lab::DisplayModule::Sample);surface.focusDisplay(display);
     status=L"Pad Edit — pitch, lecture et enveloppe d'amplitude du pad "+padName(selected)+L".";
 }
@@ -206,11 +257,21 @@ void assignSelectedProgram(){
     if(engine.assignProgramToSequence(snapshot.sequence,programSelected)){markProjectDirty();status=L"Pattern "+number(snapshot.sequence+1)+L" relié à "+wide(snapshot.programs[programSelected].name)+L".";}
 }
 
-void createSurfaceProgram(bool duplicate){
-    const auto snapshot=engine.snapshot();int created=duplicate?engine.duplicateProgram(programSelected):engine.createProgram("Drum Program "+std::to_string(programSelected+1));
+void createSurfaceProgram(bool duplicate,lab::ProgramType type=lab::ProgramType::Drum){
+    const auto snapshot=engine.snapshot();
+    int created=duplicate?engine.duplicateProgram(programSelected):engine.createProgram(
+        type==lab::ProgramType::Drum?"Drum Program "+std::to_string(programSelected+1):"",type);
     if(created<0){status=duplicate?L"Duplication impossible : aucun slot libre ou sample source introuvable.":L"Les 16 slots de Programs sont occupés.";return;}
     programSelected=created;engine.assignProgramToSequence(snapshot.sequence,created);markProjectDirty();surface.focusDisplay(created/8);
-    const auto updated=engine.snapshot();status=(duplicate?L"Program dupliqué et assigné : ":L"Nouveau Program assigné : ")+wide(updated.programs[created].name)+L".";
+    const auto updated=engine.snapshot();
+    if(!duplicate&&type==lab::ProgramType::Keygroup&&updated.program==created){
+        engine.setRootNote(60);
+        selectKeyZone(0);
+        showSurfaceKeygroups();
+        return;
+    }
+    status=(duplicate?L"Program dupliqué et assigné : ":L"Nouveau Program assigné : ")+wide(updated.programs[created].name)+L".";
+    if(updated.program!=created)status+=L" Activation à la fin de la boucle.";
 }
 
 void deleteSurfaceProgram(){
@@ -467,7 +528,16 @@ void loadSurfaceBrowserSelection(int display){
     // previously hosted Sequencer/Programs, whose bindings intentionally do
     // not follow pad selection; never reuse that stale display-local pad here.
     const int pad=std::clamp(selected,0,lab::Pads-1);surface.displays[display].pad=pad;std::string error;engine.stopPreview();const auto file=browser.entries[browser.selected].path;
-    if(engine.load(pad,file.u8string(),error,true)){selectPad(pad);markProjectDirty();status=L"Sample chargé sur le pad "+padName(pad)+L" sans modifier ses réglages : "+file.filename().wstring();}
+    if(engine.load(pad,file.u8string(),error,true)){
+        if(surface.displays[0].module==lab::DisplayModule::Keygroups){
+            selectKeyZone(pad);
+            status=L"Zone "+number(pad+1)+L" · "+file.filename().wstring();
+        }else{
+            selectPad(pad);
+            status=L"Sample chargé sur le pad "+padName(pad)+L" sans modifier ses réglages : "+file.filename().wstring();
+        }
+        markProjectDirty();
+    }
     else status=L"Chargement impossible : "+wide(error);
 }
 
@@ -477,7 +547,14 @@ void showSurfaceBrowser(int display){
 }
 
 void closeSurfaceModule(){
-    const int display=surface.focusedDisplay;if(surface.displays[display].module==lab::DisplayModule::Browser)engine.stopPreview();
+    const int display=surface.focusedDisplay;
+    if(surface.displays[display].module==lab::DisplayModule::Browser){
+        engine.stopPreview();
+        if(display==1&&surface.displays[0].module==lab::DisplayModule::Keygroups){
+            const auto snapshot=engine.snapshot();
+            if(snapshot.programs[snapshot.program].keyZones){showSurfaceKeygroups();return;}
+        }
+    }
     if(surface.displays[display].module!=lab::DisplayModule::Menu){showSurfaceMenu(display);status=L"Retour au menu KICK de l'écran "+std::wstring(display?L"B.":L"A.");}
     else status=L"KICK / Retour — aucun écran enfant ouvert.";
 }
@@ -505,6 +582,7 @@ void handleAutomationCommand(bool clear){
 void setSurfaceQLink(int display,int knob,double ratio){
     if(display<0||display>=lab::SurfaceDisplays||knob<0||knob>=lab::SurfaceQLinks)return;
     auto& binding=surface.displays[display];ratio=std::clamp(ratio,0.,1.);if(binding.module==lab::DisplayModule::Sample){setSurfaceProgramRatio(display,knob,ratio);return;}
+    if(binding.module==lab::DisplayModule::Keygroups){setKeyZoneRatio(knob,ratio);return;}
     if(binding.module==lab::DisplayModule::Events){setSurfaceEventRatio(display,knob,ratio);return;}
     if(binding.module==lab::DisplayModule::ListEdit){setListEditRatio(display,knob,ratio);return;}
     if(binding.module==lab::DisplayModule::ColorEditor){setSurfaceColorRatio(display,knob,ratio);return;}
@@ -525,6 +603,12 @@ void setSurfaceQLink(int display,int knob,double ratio){
 void turnSurfaceQLink(int display,int knob,int delta){
     if(display<0||display>=lab::SurfaceDisplays||knob<0||knob>=lab::SurfaceQLinks||!delta)return;
     auto& binding=surface.displays[display];
+    if(binding.module==lab::DisplayModule::Keygroups){
+        const auto snapshot=engine.snapshot();
+        const double step=knob==0?1./(lab::Pads-1):1./127.;
+        setKeyZoneRatio(knob,keyZoneRatio(snapshot,knob)+delta*step);
+        return;
+    }
     if(binding.module==lab::DisplayModule::Events){auto snapshot=engine.snapshot();const auto event=surfaceStepEvent(snapshot,binding);const double step=knob==0?1./126.:knob==1?.01:knob==2?1./7.:1./15.;setSurfaceEventRatio(display,knob,surfaceEventRatio(event,knob)+delta*step);return;}
     if(binding.module==lab::DisplayModule::ListEdit){auto snapshot=engine.snapshot();ListEditItem item;if(!currentListEditItem(snapshot,item))return;double step=0.;if(display==0){if(knob==0)step=1./std::max(1,snapshot.sequences[snapshot.sequence].bars*lab::Steps-1);else if(knob==1)step=1./(item.melodic?127.:double(lab::Pads-1));else if(knob==2)step=1./std::max(1,int(listEditItems(snapshot).size())-1);}else step=knob==0?1./15.:knob==1?1./126.:knob==2?.01:1./7.;if(step>0)setListEditRatio(display,knob,listEditRatio(snapshot,display,knob)+delta*step);return;}
     if(binding.module==lab::DisplayModule::ColorEditor){auto snapshot=engine.snapshot();double step=1.;if(display==0&&knob==0)step=1./(lab::PadColors-1);else if(display==1&&knob==0)step=.5;else if(display==1&&knob==1)step=1./(lab::Pads-1);else if(display==1&&knob==2)step=1./(lab::PadColors-1);setSurfaceColorRatio(display,knob,surfaceColorRatio(snapshot,display,knob)+delta*step);return;}
@@ -594,6 +678,7 @@ void selectSurfaceMenu(int item){
 
 void moveSurfaceMenu(int dx,int dy){
     const auto module=surface.displays[surface.focusedDisplay].module;
+    if(module==lab::DisplayModule::Keygroups){selectKeyZone(selected+dx+dy*2);return;}
     if(module==lab::DisplayModule::Programs){const int first=surface.focusedDisplay*8;int local=std::clamp(programSelected-first,0,7);int row=local/2,col=local%2;col=std::clamp(col+dx,0,1);row=std::clamp(row+dy,0,3);programSelected=first+row*2+col;return;}
     if(module==lab::DisplayModule::Browser){if(dx)moveSurfaceBrowserCategory(surface.focusedDisplay,dx);if(dy)moveSurfaceBrowserSelection(surface.focusedDisplay,dy);return;}
     if(module==lab::DisplayModule::TrackMute){const int first=surface.focusedDisplay*8;int local=std::clamp(stepTrack-first,0,7);int row=local/2,col=local%2;col=std::clamp(col+dx,0,1);row=std::clamp(row+dy,0,3);selectTrack(first+row*2+col);return;}
@@ -621,6 +706,7 @@ void moveSurfaceMenu(int dx,int dy){
 
 void turnSurfaceMenu(int delta){
     if(!delta)return;const auto module=surface.displays[surface.focusedDisplay].module;
+    if(module==lab::DisplayModule::Keygroups){selectKeyZone(selected+delta);return;}
     if(module==lab::DisplayModule::Programs){const int first=surface.focusedDisplay*8;programSelected=std::clamp(programSelected+(delta>0?1:-1),first,first+7);return;}
     if(module==lab::DisplayModule::Browser){moveSurfaceBrowserSelection(surface.focusedDisplay,delta);return;}
     if(module==lab::DisplayModule::TrackMute){const int first=surface.focusedDisplay*8;selectTrack(std::clamp(stepTrack+(delta>0?1:-1),first,first+7));return;}
@@ -642,6 +728,11 @@ void turnSurfaceMenu(int delta){
 }
 
 void activateSurfaceMenu(){
+    if(surface.displays[surface.focusedDisplay].module==lab::DisplayModule::Keygroups){
+        const auto snapshot=engine.snapshot();
+        if(snapshot.programs[snapshot.program].keyZones)engine.trigger(selected);
+        return;
+    }
     if(surface.displays[surface.focusedDisplay].module==lab::DisplayModule::Programs){assignSelectedProgram();return;}
     if(surface.displays[surface.focusedDisplay].module==lab::DisplayModule::Browser){loadSurfaceBrowserSelection(surface.focusedDisplay);return;}
     if(surface.displays[surface.focusedDisplay].module==lab::DisplayModule::TrackMute){toggleTrackMute(stepTrack);return;}
@@ -686,6 +777,7 @@ bool surfaceWheel(int x,int y,int delta){
         else if(surface.displays[display].module==lab::DisplayModule::ListEdit)moveListEditSelection(-delta);
         else if(surface.displays[display].module==lab::DisplayModule::ColorEditor)turnSurfaceQLink(0,0,-delta);
         else if(surface.displays[display].module==lab::DisplayModule::EditOperations)turnSurfaceQLink(display,display?2:editPadRole,-delta);
+        else if(surface.displays[display].module==lab::DisplayModule::Keygroups)turnSurfaceMenu(-delta);
         else if(surface.displays[display].module==lab::DisplayModule::Programs)turnSurfaceMenu(delta);
         else if(surface.displays[display].module==lab::DisplayModule::PadMixer){padMixerBank=std::clamp(padMixerBank+(delta<0?1:-1),0,1);showSurfacePadMixer();}
         else if(surface.displays[display].module==lab::DisplayModule::PadMute){selectPad(std::clamp(selected+(delta<0?1:-1),0,lab::Pads-1));surface.focusDisplay(selected/8);}
@@ -699,7 +791,7 @@ bool surfaceClick(int x,int y,bool right){
         for(int knob=0;knob<4;++knob)if(surfaceKnobBox(display,knob).contains(x,y)){
             surface.focusDisplay(display);
             const auto module=surface.displays[display].module;
-            if(!right&&(module==lab::DisplayModule::Inserts||module==lab::DisplayModule::Sample||module==lab::DisplayModule::PadPerform||module==lab::DisplayModule::NextSequence||module==lab::DisplayModule::Song||module==lab::DisplayModule::Mixer||module==lab::DisplayModule::PadMixer||module==lab::DisplayModule::Tempo||module==lab::DisplayModule::EditOperations)){
+            if(!right&&(module==lab::DisplayModule::Keygroups||module==lab::DisplayModule::Inserts||module==lab::DisplayModule::Sample||module==lab::DisplayModule::PadPerform||module==lab::DisplayModule::NextSequence||module==lab::DisplayModule::Song||module==lab::DisplayModule::Mixer||module==lab::DisplayModule::PadMixer||module==lab::DisplayModule::Tempo||module==lab::DisplayModule::EditOperations)){
                 surfaceDragDisplay=display;surfaceDragKnob=knob;surfaceDragStartY=y;surfaceDragLastStep=0;SetCapture(window);
             }
             return true;
@@ -707,6 +799,19 @@ bool surfaceClick(int x,int y,bool right){
         if(!surfaceDisplayBox(display).contains(x,y))continue;
         surface.focusDisplay(display);
         auto& binding=surface.displays[display];
+        if(binding.module==lab::DisplayModule::Keygroups){
+            const auto snapshot=engine.snapshot();
+            if(!snapshot.programs[snapshot.program].keyZones)return true;
+            if(surfacePagePreviousBox(display).contains(x,y)){selectKeyZone(selected%8);return true;}
+            if(surfacePageNextBox(display).contains(x,y)){selectKeyZone(8+selected%8);return true;}
+            const int first=selected/8*8;
+            for(int local=0;local<8;++local)if(surfaceDisplayItemBox(display,local).contains(x,y)){
+                selectKeyZone(first+local);
+                if(right)engine.trigger(selected);
+                break;
+            }
+            return true;
+        }
         if(binding.module==lab::DisplayModule::Programs){for(int local=0;local<8;++local)if(surfaceDisplayItemBox(display,local).contains(x,y)){programSelected=display*8+local;if(right)assignSelectedProgram();return true;}return true;}
         if(binding.module==lab::DisplayModule::TrackMute){
             for(int local=0;local<8;++local)if(surfaceTrackMuteBox(display,local).contains(x,y)){const int track=display*8+local;selectTrack(track);if(right||surface.shift)toggleTrackSolo(track);else toggleTrackMute(track);return true;}
@@ -766,7 +871,11 @@ bool surfaceClick(int x,int y,bool right){
         if(binding.module==lab::DisplayModule::Sample){
             if(surfacePagePreviousBox(display).contains(x,y)){binding.page=std::max(0,binding.page-1);return true;}
             if(surfacePageNextBox(display).contains(x,y)){binding.page=std::min(4,binding.page+1);return true;}
-            if(surfaceProgramAuditionBox(display).contains(x,y)){if(right&&binding.page==4){const auto source=choose(false,false,library);if(!source.empty()){std::string error;if(engine.loadLayer(binding.pad,std::clamp(binding.slot,0,lab::PadLayers-1),utf8(source),error)){markProjectDirty();status=L"Couche "+number(binding.slot+1)+L" chargée : "+std::filesystem::path(source).filename().wstring();}else status=L"Couche non chargée : "+wide(error);}}else engine.trigger(binding.pad);return true;}
+            if(surfaceProgramAuditionBox(display).contains(x,y)){
+                if(right&&binding.page==4)loadSurfaceLayer(binding.pad,std::clamp(binding.slot,0,lab::PadLayers-1));
+                else engine.trigger(binding.pad);
+                return true;
+            }
             return true;
         }
         if(binding.module==lab::DisplayModule::Song){
@@ -1000,6 +1109,7 @@ void paintSurfaceKnob(HDC dc,int display,int knob,const lab::Snapshot& snapshot)
     if(binding.module==lab::DisplayModule::Mixer){const auto& track=snapshot.sequences[snapshot.sequence].tracks[mixerTrackFor(display,knob)];ratio=mixerParameter==0?track.level:(track.pan+1.)*.5;assigned=true;}
     else if(binding.module==lab::DisplayModule::PadMixer){const auto& edit=snapshot.edits[padMixerPadFor(display,knob)];ratio=padMixerParameter==0?edit.gain*.5:(edit.pan+1.)*.5;assigned=true;}
     else if(binding.module==lab::DisplayModule::Sample){const int pad=std::clamp(binding.pad,0,lab::Pads-1);if(binding.page==4){const auto& item=snapshot.layers[pad][std::clamp(binding.slot,0,lab::PadLayers-1)];ratio=knob==0?binding.slot/double(lab::PadLayers-1):knob==1?(item.velocityStart-1)/126.:knob==2?(item.velocityEnd-1)/126.:item.reverse?1.:0.;}else ratio=surfaceProgramRatio(snapshot.edits[pad],binding.page,knob);assigned=binding.page!=2||knob<2;}
+    else if(binding.module==lab::DisplayModule::Keygroups){ratio=keyZoneRatio(snapshot,knob);assigned=snapshot.programs[snapshot.program].keyZones;}
     else if(binding.module==lab::DisplayModule::Events){ratio=surfaceEventRatio(surfaceStepEvent(snapshot,binding),knob);assigned=true;}
     else if(binding.module==lab::DisplayModule::ListEdit){ratio=listEditRatio(snapshot,display,knob);assigned=display==1||knob<3;}
     else if(binding.module==lab::DisplayModule::ColorEditor){ratio=surfaceColorRatio(snapshot,display,knob);assigned=display==0||knob<3;}
@@ -1038,6 +1148,36 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
             const int first=snapshot.viewBar*lab::Steps;for(int step=0;step<lab::Steps;++step){const int column=step%8,row=step/8;const Box cell{box.x+14+column*65,box.y+58+row*82,59,70};const int absolute=first+step;const bool active=melodic?sequence.melody[absolute]>=0:sequence.drum[stepTrack][absolute];const bool play=snapshot.playing&&snapshot.playBar==snapshot.viewBar&&snapshot.step==step;round(dc,cell,active?RGB(241,184,88):(play?RGB(55,83,92):RGB(18,31,35)),play?ink:(active?RGB(241,184,88):line));text(dc,{cell.x,cell.y+5,cell.w,22},number(step+1),11,active?bg:ink,FW_BOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);text(dc,{cell.x+4,cell.y+37,cell.w-8,20},active?(melodic?noteName(sequence.melody[absolute]):L"ON"):L"—",8,active?bg:muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}
             text(dc,{box.x+14,box.y+238,box.w-28,30},L"ÉDITION BAR "+number(snapshot.viewBar+1)+L" · "+(melodic?L"MÉLODIE":L"TRACK "+number(stepTrack+1))+L" · PLAYHEAD "+number(snapshot.playBar+1),9,muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
         }
+        return;
+    }
+    if(binding.module==lab::DisplayModule::Keygroups){
+        const auto& program=snapshot.programs[snapshot.program];
+        const int first=selected/8*8;
+        text(dc,{box.x+14,box.y+9,188,24},L"PROGRAM EDIT  ·  KEYGROUP",12,focused?accent:muted,FW_SEMIBOLD);
+        if(!program.keyZones){
+            text(dc,{box.x+14,box.y+46,box.w-28,32},L"Ouvre un Program Keygroup.",11,muted);
+            return;
+        }
+        const auto title=wide(program.name)+L"  ·  "+number(first+1)+L"–"+number(first+8);
+        text(dc,{box.x+204,box.y+9,box.w-306,24},title,9,muted,FW_NORMAL,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        button(dc,surfacePagePreviousBox(display),L"<");
+        button(dc,surfacePageNextBox(display),L">");
+        fill(dc,{box.x+14,box.y+39,box.w-28,1},line);
+        for(int local=0;local<8;++local){
+            const int index=first+local;
+            const auto& zone=snapshot.keyZones[index];
+            const auto& layers=snapshot.layers[index];
+            const auto sample=std::find_if(layers.begin(),layers.end(),[](const auto& layer){return layer.loaded;});
+            const auto b=surfaceDisplayItemBox(display,local);
+            const bool current=index==selected;
+            if(current)round(dc,b,accent,accent);
+            else fill(dc,b,local%2?RGB(18,31,35):RGB(17,28,33));
+            text(dc,{b.x+9,b.y+3,b.w-18,18},number(index+1)+L"  "+(sample==layers.end()?L"Vide":wide(sample->name)),
+                 10,current?bg:ink,FW_SEMIBOLD,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+            const auto notes=L"RACINE "+noteName(zone.root)+L"   ·   "+noteName(zone.low)+L" à "+noteName(zone.high);
+            text(dc,{b.x+9,b.y+22,b.w-18,17},notes,9,current?bg:muted);
+        }
+        text(dc,{box.x+14,box.y+270,box.w-28,16},L"P1 ZONE     P2 RACINE     P3 NOTE BASSE     P4 NOTE HAUTE",9,muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
         return;
     }
     if(binding.module==lab::DisplayModule::Programs){
@@ -1227,8 +1367,10 @@ std::wstring surfaceSoftLabel(int display,int soft,const lab::Snapshot& snapshot
     if(module==lab::DisplayModule::PadMixer){const int pad=padMixerPadFor(display,soft);return (snapshot.edits[pad].mute?L"M ":L"")+padName(pad);}
     if(module==lab::DisplayModule::PadMute){const int pad=display*8+soft;return (snapshot.edits[pad].mute?L"M ":L"")+padName(pad);}
     if(module==lab::DisplayModule::Browser)return std::array<std::wstring,4>{L"RETOUR",L"ÉCOUTER",L"CHARGER",L"ACTUALISER"}[soft];
-    if(module==lab::DisplayModule::Programs)return display==0?std::array<std::wstring,4>{L"ASSIGNER",L"NOUVEAU",L"DUPLIQUER",L"SUPPRIMER"}[soft]:std::array<std::wstring,4>{L"CHARGER KIT",L"SAUVER KIT",L"PAD EDIT",L"MENU"}[soft];
+    if(module==lab::DisplayModule::Keygroups)return std::array<std::wstring,4>{L"CHARGER WAV",L"BROWSER",L"ÉCOUTER",L"PROGRAMS"}[soft];
+    if(module==lab::DisplayModule::Programs)return display==0?std::array<std::wstring,4>{L"ASSIGNER",L"NOUVEAU",L"DUPLIQUER",L"SUPPRIMER"}[soft]:std::array<std::wstring,4>{L"CHARGER KIT",L"SAUVER KIT",L"PAD EDIT",L"NOUV. KEYGROUP"}[soft];
     if(module==lab::DisplayModule::Inserts)return L"SLOT "+number(soft+1);
+    if(module==lab::DisplayModule::Sample&&display==1&&surface.displays[0].module==lab::DisplayModule::Keygroups&&surface.displays[1].page==4&&soft==3)return L"WAV COUCHE";
     if(module==lab::DisplayModule::Sample)return std::array<std::wstring,4>{L"SAMPLE",L"ADSR",L"DRUM",L"LAYERS"}[soft];
     if(module==lab::DisplayModule::Events)return std::array<std::wstring,4>{L"VELOCITY",L"PROBABILITY",L"RATCHET",L"LENGTH"}[soft];
     if(module==lab::DisplayModule::ListEdit)return display==0?std::array<std::wstring,4>{L"PRÉC.",L"SUIV.",L"INSÉRER",L"SUPPRIMER"}[soft]:std::array<std::wstring,4>{L"LENGTH",L"VELOCITY",L"PROB.",L"RATCHET"}[soft];
@@ -1248,9 +1390,24 @@ void activateSurfaceSoft(int display,int soft,int bank=-1){
     if(module==lab::DisplayModule::PadMute){const int pad=display*8+soft;selectPad(pad);toggleProgramPadMute(pad);return;}
     if(module==lab::DisplayModule::TrackMute){const int track=display*8+soft;selectTrack(track);if(surface.shift)toggleTrackSolo(track);else toggleTrackMute(track);return;}
     if(module==lab::DisplayModule::Browser){if(soft==0)moveSurfaceBrowserCategory(display,-1);else if(soft==1)auditionSurfaceBrowser(display);else if(soft==2)loadSurfaceBrowserSelection(display);else refreshSurfaceBrowser(display,true);return;}
-    if(module==lab::DisplayModule::Programs){if(display==0){if(soft==0)assignSelectedProgram();else if(soft==1)createSurfaceProgram(false);else if(soft==2)createSurfaceProgram(true);else deleteSurfaceProgram();}else {if(soft<2){const auto snapshot=engine.snapshot();if(programSelected>=0&&programSelected<lab::Programs&&snapshot.programs[programSelected].used){assignSelectedProgram();if(soft==0)loadKit();else saveCurrentKit();}else status=L"Slot vide — crée d'abord un Program.";}else if(soft==2)showSurfaceProgram(display);else showSurfaceHome();}return;}
+    if(module==lab::DisplayModule::Keygroups){
+        if(soft==3){showSurfacePrograms();return;}
+        const auto snapshot=engine.snapshot();
+        if(!snapshot.programs[snapshot.program].keyZones){status=L"Ouvre un Program Keygroup.";return;}
+        if(soft==0)loadSurfaceLayer(selected,0);
+        else if(soft==1)showSurfaceBrowser(1);
+        else engine.trigger(selected);
+        return;
+    }
+    if(module==lab::DisplayModule::Programs){if(display==0){if(soft==0)assignSelectedProgram();else if(soft==1)createSurfaceProgram(false);else if(soft==2)createSurfaceProgram(true);else deleteSurfaceProgram();}else {if(soft<2){const auto snapshot=engine.snapshot();if(programSelected>=0&&programSelected<lab::Programs&&snapshot.programs[programSelected].used){assignSelectedProgram();if(soft==0)loadKit();else saveCurrentKit();}else status=L"Slot vide — crée d'abord un Program.";}else if(soft==2)showSurfaceProgram(display);else createSurfaceProgram(false,lab::ProgramType::Keygroup);}return;}
     if(module==lab::DisplayModule::Inserts){selectedInsert=soft;arrangeSurfaceInsertPages(surface.displays[display].pad,soft,display);return;}
-    if(module==lab::DisplayModule::Sample){surface.displays[display].page=soft<2?soft:soft==2?3:4;return;}
+    if(module==lab::DisplayModule::Sample){
+        auto& binding=surface.displays[display];
+        if(display==1&&surface.displays[0].module==lab::DisplayModule::Keygroups&&binding.page==4&&soft==3)
+            loadSurfaceLayer(binding.pad,std::clamp(binding.slot,0,lab::PadLayers-1));
+        else binding.page=soft<2?soft:soft==2?3:4;
+        return;
+    }
     if(module==lab::DisplayModule::ListEdit){if(display==0){if(soft==0)moveListEditSelection(-1);else if(soft==1)moveListEditSelection(1);else if(soft==2)insertListEditEvent();else deleteListEditEvent();}return;}
     if(module==lab::DisplayModule::ColorEditor){auto snapshot=engine.snapshot();if(display==0){if(soft==0)turnSurfaceQLink(0,0,1);else if(soft==1){colorAllPads=!colorAllPads;}else if(soft==2)setSurfaceColorRatio(0,2,snapshot.programs[snapshot.program].emptyPadColor==lab::EmptyPadColorMode::Dim?0.:1.);else setSurfaceColorRatio(0,3,snapshot.programs[snapshot.program].padOffColor==lab::PadOffColorMode::Dim?0.:1.);}else {if(soft==0)turnSurfaceQLink(1,0,1);else if(soft==1){selectPad((selected+1)%lab::Pads);}else if(soft==2)applySurfaceColor(selected);else {engine.resetProgramPadColors();colorSelection=3;markProjectDirty();status=L"Color Editor — couleur KICK par défaut appliquée aux seize pads.";}}return;}
     if(module==lab::DisplayModule::EditOperations){if(display==0){if(soft==0){editPadRole=0;selectPad(editSourcePad);}else if(soft==1){editPadRole=1;selectPad(editDestinationPad);}else if(soft==2)copyEditPad();else deleteEditPad();}else {auto snapshot=engine.snapshot();if(soft==0){eraseSequence=snapshot.sequence;eraseTrack=stepTrack;const int total=snapshot.sequences[eraseSequence].bars*lab::Steps;eraseStartStep=std::clamp(eraseStartStep,0,total-1);eraseEndStep=std::clamp(eraseEndStep,eraseStartStep,total-1);}else if(soft==1){eraseStartStep=0;eraseEndStep=snapshot.sequences[eraseSequence].bars*lab::Steps-1;}else if(soft==2){eraseSequence=snapshot.sequence;eraseStartStep=snapshot.viewBar*lab::Steps;eraseEndStep=std::min(snapshot.sequences[eraseSequence].bars*lab::Steps-1,eraseStartStep+lab::Steps-1);}else eraseEditNotes();}return;}
@@ -1387,7 +1544,7 @@ void paintBrandPanel(HDC dc,const lab::Snapshot& snapshot){
     round(dc,identity,RGB(11,17,27),RGB(42,69,88));fill(dc,{identity.x+8,identity.y+7,identity.w-16,2},accent);
     text(dc,{identity.x+8,identity.y+12,identity.w-16,52},L"KICK",36,ink,FW_BOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     text(dc,{identity.x+8,identity.y+62,identity.w-16,18},L"ANKS Labs",12,accent,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-    text(dc,{identity.x+8,identity.y+82,identity.w-16,14},L"0.27.0",9,muted,FW_NORMAL,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    text(dc,{identity.x+8,identity.y+82,identity.w-16,14},L"0.28.0",9,muted,FW_NORMAL,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
 
     round(dc,controls,RGB(11,17,27),RGB(42,69,88));
     for(int macro=0;macro<8;++macro){const auto box=brandMacroBox(macro);const int cx=box.x+box.w/2,cy=box.y+23;const auto& target=macroTargets[macro];HBRUSH brush=CreateSolidBrush(themeButtons);HPEN edge=CreatePen(PS_SOLID,2,target.pad>=0?accent:line);auto oldB=SelectObject(dc,brush),oldP=SelectObject(dc,edge);Ellipse(dc,cx-15,cy-15,cx+15,cy+15);SelectObject(dc,oldB);SelectObject(dc,oldP);DeleteObject(brush);DeleteObject(edge);const double angle=(-135.+270.*std::clamp(target.value,0.,1.))*3.141592653589793/180.;HPEN marker=CreatePen(PS_SOLID,2,target.pad>=0?accent:muted);oldP=SelectObject(dc,marker);MoveToEx(dc,cx,cy,nullptr);LineTo(dc,cx+int(std::cos(angle)*11),cy+int(std::sin(angle)*11));SelectObject(dc,oldP);DeleteObject(marker);text(dc,{box.x,box.y+40,box.w,14},L"M"+number(macro+1),8,target.pad>=0?ink:muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}

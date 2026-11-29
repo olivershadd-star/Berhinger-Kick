@@ -29,6 +29,11 @@ struct ProgramInfo {
     EmptyPadColorMode emptyPadColor=EmptyPadColorMode::Off;
     PadOffColorMode padOffColor=PadOffColorMode::Dim;
     PadOnColorMode padOnColor=PadOnColorMode::Velocity;
+    // Older projects used the Keygroup type for single-pad transposition.
+    bool keyZones=false;
+};
+struct KeyZone {
+    int root=60, low=0, high=127;
 };
 struct TrackData {
     std::string name;
@@ -209,6 +214,7 @@ struct Snapshot {
     std::array<SongStep,MaxSongSteps> song{};
     std::array<std::vector<float>,Pads> waveforms{};
     std::array<std::array<PadLayerInfo,PadLayers>,Pads> layers{};
+    std::array<KeyZone,Pads> keyZones{};
     std::array<bool,Pads> active{};
     std::array<PadEdit,Pads> edits{};
     std::array<double,Pads> durations{}, progress{};
@@ -271,6 +277,7 @@ public:
     bool renameProgram(int program,const std::string& name);
     bool deleteProgram(int program);
     bool assignProgramToSequence(int sequence,int program);
+    bool setKeyZone(int pad,KeyZone zone);
     bool copyProgramPad(int sourcePad,int destinationPad,std::string& error);
     bool deleteProgramPad(int pad);
     int eraseNotes(int sequence,int track,int firstStep,int lastStep);

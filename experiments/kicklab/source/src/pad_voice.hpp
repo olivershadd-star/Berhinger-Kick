@@ -225,9 +225,9 @@ public:
     lab::PadEdit edit;
     double projectTempo=120;
     double velocityGain=1.;
-    void trigger(double transpose=0,double velocity=1.,bool reverse=false){
+    void trigger(double transpose=0,double velocity=1.,bool reverse=false,bool extendedPitch=false){
         const double tempoRatio=edit.loopSync?projectTempo/std::clamp(edit.sourceBpm,40.,240.):1.;
-        setSlice(edit.start,edit.end,std::pow(2.,(edit.semitones+transpose)/12.)*tempoRatio,edit.fadeMs);
+        setSlice(edit.start,edit.end,std::pow(2.,(edit.semitones+transpose)/12.)*tempoRatio,edit.fadeMs,extendedPitch);
         setReverse(reverse);velocityGain=std::clamp(velocity,0.,1.);
         // Pads are one-shots. Looping must only ever be enabled by a future,
         // explicit KICK loop mode, never by importing or auditioning a WAV.
@@ -277,12 +277,12 @@ class PadPlayback : public SampleVoice {
         uint64_t token=0, age=0;
         int pitch=0, gate=0, ratchets=0;
         double velocity=1., interval=0., untilRatchet=0.;
-        bool reverse=false, waiting=false, rendered=false, releasePending=false;
+        bool reverse=false, extendedPitch=false, waiting=false, rendered=false, releasePending=false;
         void prepare(){AudioPlayback::prepareToPlay(lab::Rate,lab::Block);}
         void start(){
             waiting=false;
             borrowFile(source);
-            trigger(pitch,velocity,reverse);
+            trigger(pitch,velocity,reverse,extendedPitch);
         }
         void clear(){
             stop();borrowFile(nullptr);source=nullptr;token=0;
@@ -291,8 +291,8 @@ class PadPlayback : public SampleVoice {
     };
 public:
     std::unique_ptr<PadEffects> effects=std::make_unique<PadEffects>(edit);
-    void trigger(double transpose=0,double velocity=1.,bool reverse=false){
-        SampleVoice::trigger(transpose,velocity,reverse);
+    void trigger(double transpose=0,double velocity=1.,bool reverse=false,bool extendedPitch=false){
+        SampleVoice::trigger(transpose,velocity,reverse,extendedPitch);
         tail=effects->tailBlocks();
     }
     void release(){
@@ -313,7 +313,7 @@ public:
         return SampleVoice::progress();
     }
     void triggerMelody(const AudioFile<float>* source,int pitch,double velocity,bool reverse,
-                       uint64_t token,const lab::StepEvent& event,double interval){
+                       uint64_t token,const lab::StepEvent& event,double interval,bool extendedPitch){
         auto voice=std::find_if(voices.begin(),voices.end(),[&](const auto& candidate){
             return candidate.source&&!token&&!candidate.token&&candidate.pitch==pitch;
         });
@@ -321,7 +321,7 @@ public:
         if(voice==voices.end())voice=std::min_element(voices.begin(),voices.end(),[](const auto& a,const auto& b){return a.age<b.age;});
         voice->clear();voice->source=source;voice->token=token;voice->age=++voiceAge;
         voice->edit=edit;voice->projectTempo=projectTempo;voice->pitch=pitch;
-        voice->velocity=velocity;voice->reverse=reverse;
+        voice->velocity=velocity;voice->reverse=reverse;voice->extendedPitch=extendedPitch;
         voice->gate=token?0:event.length;voice->ratchets=token?0:event.ratchet-1;
         voice->interval=voice->untilRatchet=interval;
         voice->waiting=token&&edit.samplePlay==lab::SamplePlayType::NoteOff;

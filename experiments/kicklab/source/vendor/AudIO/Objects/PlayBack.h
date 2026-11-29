@@ -30,9 +30,9 @@ namespace AudIO
         const AudioFile<float>* file() const { return borrowedFile ? borrowedFile : m_file.get(); }
 
         // Desktop slice controls are latched on note-on by the pad adapter.
-        void setSlice(double start, double end, double ratio, double fadeMilliseconds) {
+        void setSlice(double start, double end, double ratio, double fadeMilliseconds, bool extendedPitch=false) {
             sliceStart=std::clamp(start,0.0,1.0);sliceEnd=std::clamp(end,sliceStart,1.0);
-            pitchRatio=std::clamp(ratio,0.25,4.0);fadeFrames=fadeMilliseconds*.001*sampleRate();
+            pitchRatio=extendedPitch?ratio:std::clamp(ratio,0.25,4.0);fadeFrames=fadeMilliseconds*.001*sampleRate();
         }
         double progress() const { return maxSamples>0?std::clamp(readIndex/maxSamples,0.0,1.0):0.0; }
         void setVolumeAndPan( float Volume, float Pan );
