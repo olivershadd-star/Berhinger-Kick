@@ -166,6 +166,7 @@ enum class DisplayModule {
     PadMute,
     Sequencer,
     PadPerform,
+    Chords,
     NextSequence,
     Programs,
     Keygroups,

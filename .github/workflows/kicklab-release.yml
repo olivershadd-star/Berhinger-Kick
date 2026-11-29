@@ -6,7 +6,7 @@ on:
       version:
         description: Version to build and publish
         required: true
-        default: 0.28.0
+        default: 0.29.0
 
 permissions:
   contents: write
@@ -62,6 +62,10 @@ jobs:
             This preview rebuilds the Windows surface around the Maschine+ layout
             while retaining the stable AudIO engine, dual KICK screens, Pad
             Edit, ADSR, four insert slots and 31 Airwindows effects.
+
+            Version 0.29.0 adds playable Pad Perform progressions and diatonic
+            triads or sevenths. Key and scale belong to the pattern and are
+            stored in KICKLAB 19. REC captures each pitch as an editable note.
 
             Version 0.28.0 adds multisample Keygroup Programs with up to sixteen
             zones, root keys, note ranges and four velocity layers per zone.

@@ -324,7 +324,7 @@ void testPolyphonicMelody(const std::filesystem::path& dir){
     };
     engine.setPlaying(true);
     engine.render(block);
-    const auto chord=engine.pressMelodyNotes(0,{60,64,67},60,97,16,true);
+    const auto chord=engine.pressMelodyNotes(0,{60,64,67,-1},60,97,16,true);
     check(chord[0].step==0&&chord[1].step==0&&chord[2].step==0,"triad notes landed on different steps");
     const auto live=measurePitches();
     check(*std::min_element(live.begin(),live.end())>10.,"the three live pitches were not audible together");
@@ -421,7 +421,7 @@ void testKeygroups(const std::filesystem::path& dir){
 
     engine.setPlaying(true);
     engine.render(block);
-    const auto chord=engine.pressMelodyNotes(12,{48,60,72},60,50,16,true);
+    const auto chord=engine.pressMelodyNotes(12,{48,60,72,-1},60,50,16,true);
     check(chord[0].pad==0&&chord[1].pad==1&&chord[2].pad==2,"simultaneous notes failed to route to their own zones");
     check(chord[0].step==0&&chord[1].step==0&&chord[2].step==0,"Keygroup did not record as a single chord");
     check(strength(220)>12.&&strength(440)>12.&&strength(880)>12.,"a Keygroup voice was missing");
@@ -480,6 +480,97 @@ void testKeygroups(const std::filesystem::path& dir){
           "loaded Keygroup kit did not play");
 }
 
+void testChordProgressions(const std::filesystem::path& dir){
+    SequenceData mapping;
+    mapping.mode=PerformanceMode::Minor;
+    mapping.rootNote=60;
+    check(chordForPad(mapping,0)==MelodyNotes{60,63,67,-1}&&chordForPad(mapping,-1,62)==MelodyNotes{62,65,69,-1},
+          "free chords changed the existing triad mapping");
+    mapping.chords={ChordBank::Progressions,60,false,false};
+    const int roots[Pads]={60,67,69,65,69,65,60,67,62,67,60,69,60,69,62,67};
+    for(int pad=0;pad<Pads;++pad)check(chordForPad(mapping,pad)[0]==roots[pad],"wrong degree in the progression bank");
+    check(chordForPad(mapping,0)==MelodyNotes{60,64,67,-1}&&chordForPad(mapping,2)==MelodyNotes{69,72,76,-1},
+          "major progression did not use the scale to form each chord");
+    mapping.chords={ChordBank::Degrees,60,true,true};
+    check(chordForPad(mapping,0)==MelodyNotes{60,63,67,70}&&
+          chordForPad(mapping,1)==MelodyNotes{62,65,68,72}&&
+          chordForPad(mapping,7)==MelodyNotes{72,75,79,82},"minor scale, seventh or octave mapping is wrong");
+    mapping.chords.tonic=125;
+    check(chordForPad(mapping,0)==MelodyNotes{125,-1,-1,-1}&&chordForPad(mapping,2)==NoMelodyNotes,
+          "a chord played duplicate or invalid MIDI notes at the upper limit");
+
+    Engine engine;
+    std::string error;
+    const auto sample=(dir/"chord-performance.wav").u8string();
+    wav(sample,Rate,1,Rate,440,3000);
+    check(engine.load(0,sample,error),error.c_str());
+    auto edit=engine.snapshot().edits[0];
+    edit.samplePlay=SamplePlayType::NoteOn;
+    edit.release=0;
+    engine.setEdit(0,edit);
+    engine.setMelodicSourcePad(0);
+    engine.setRootNote(60);
+    engine.setPerformanceMode(PerformanceMode::Major);
+    engine.setChordSettings({ChordBank::Progressions,60,false,true});
+    float block[Block*2]{};
+    engine.setPlaying(true);
+    engine.render(block);
+    auto state=engine.snapshot();
+    const auto firstChord=chordForPad(state.sequences[0],0);
+    const auto first=engine.pressMelodyNotes(0,firstChord,60,92,16,true);
+    for(int i=0;i<48;++i)engine.render(block);
+    for(const auto& note:first)engine.releaseMelody(note);
+    state=engine.snapshot();
+    const auto secondChord=chordForPad(state.sequences[0],1);
+    const auto second=engine.pressMelodyNotes(0,secondChord,60,70,16,true);
+    engine.render(block);
+    for(const auto& note:second)engine.releaseMelody(note);
+    engine.stop();
+    state=engine.snapshot();
+    const auto& recorded=state.sequences[0];
+    for(int pitch:firstChord){const auto* event=recorded.melodyEvent(0,pitch);
+        check(event&&event->length==2&&event->velocity==92,"first seventh lost a note or a duration");}
+    for(int pitch:secondChord){const auto* event=recorded.melodyEvent(2,pitch);
+        check(event&&event->velocity==70,"next chord did not land on the correct quantized step");}
+    engine.setChordSettings({ChordBank::Progressions,65,true,false});
+    state=engine.snapshot();
+    check(state.sequences[0].rootNote==60&&state.sequences[0].melodyEvent(0,71)&&sequencerNote(state.sequences[0],2)==68,
+          "changing the chord map changed recorded notes or used the wrong grid scale");
+    engine.toggle(2,1);
+    check(engine.snapshot().sequences[0].melodyEvent(1,68),"Step wrote another pitch than the chord grid");
+    engine.copySequence(0,1);
+    const auto project=(dir/"progressions-19.kicklab").u8string();
+    check(engine.save(project,error)&&engine.open(project,error),error.c_str());
+    state=engine.snapshot();
+    check(state.sequences[0].chords.bank==ChordBank::Progressions&&state.sequences[0].chords.minor&&
+          state.sequences[1].chords.tonic==65&&state.sequences[1].melodyEvent(0,71)&&state.sequences[2].chords.isDefault(),
+          "project or pattern copy lost its own chord settings");
+    const int keygroup=engine.createProgram("Progression instrument",ProgramType::Keygroup);
+    check(keygroup>=0&&engine.assignProgramToSequence(0,keygroup)&&engine.setKeyZone(0,{60,48,72})&&
+          engine.save(project,error)&&engine.open(project,error),error.c_str());
+    state=engine.snapshot();
+    check(state.programs[keygroup].keyZones&&state.keyZones[0].low==48&&state.sequences[0].chords.tonic==65,
+          "a KICKLAB 19 project lost its Keygroup or progression");
+
+    engine.selectSequence(2);
+    check(engine.load(0,sample,error),error.c_str());
+    engine.setRootNote(60);
+    engine.setNoteRepeat(true,true);
+    const MelodyNotes common={60,-1,-1,-1};
+    const auto firstHold=engine.holdArpeggioNotes(0,common);
+    const auto secondHold=engine.holdArpeggioNotes(0,common);
+    engine.releaseArpeggioNotes(common,firstHold);
+    engine.render(block);
+    check(engine.snapshot().active[0],"releasing one chord removed a pitch another pad still held");
+    engine.stop();
+    engine.setNoteRepeat(true,true);
+    const auto newHold=engine.holdArpeggioNotes(0,common);
+    engine.releaseArpeggioNotes(common,secondHold);
+    engine.render(block);
+    check(engine.snapshot().active[0],"a release from the preceding arp session stopped the current note");
+    engine.releaseArpeggioNotes(common,newHold);
+}
+
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -510,6 +601,7 @@ int main(int argc,char**argv){try{
     testMelodicRecording(dir);
     testPolyphonicMelody(dir);
     testKeygroups(dir);
+    testChordProgressions(dir);
     auto path=[&](const char* n){return (dir/n).u8string();};
     wav(path("mono.wav"),48000,1,300);wav(path("resample.wav"),44100,2,4410);wav(path("long.wav"),48000,2,48000);wav(path("unity.wav"),48000,2,48000,997,32760);wav(path("layer-low.wav"),48000,1,4800,220,1000);wav(path("layer-high.wav"),48000,1,4800,220,10000);rampWav(path("ramp.wav"),4800);wav(path("Bass_Loop_130BPM.wav"),48000,2,int(std::llround(48000.*240./130.)));std::filesystem::create_directories(dir/"packs"/"industrial"/"loops");auto nested=(dir/"packs"/"industrial"/"loops"/"extensible.wav").u8string();extensibleWav(nested,48000,2,4800);
     Engine e;float block[Block*2];std::string error;

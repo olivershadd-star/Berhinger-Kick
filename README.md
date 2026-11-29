@@ -4,13 +4,13 @@
 ### ORIGINAL DRUM MACHINE · WINDOWS PORT · SEQUENCER DEVELOPMENT
 
 ![Status](https://img.shields.io/badge/STATUS-PUBLIC_TEST_BUILD-EF343E?style=for-the-badge&labelColor=10151E)
-![Version](https://img.shields.io/badge/VERSION-0.28.0_PREVIEW-19B9FF?style=for-the-badge&labelColor=10151E)
+![Version](https://img.shields.io/badge/VERSION-0.29.0_PREVIEW-19B9FF?style=for-the-badge&labelColor=10151E)
 ![Windows](https://img.shields.io/badge/WINDOWS-10%20%2F%2011_X64-19B9FF?style=for-the-badge&labelColor=10151E)
 ![Licence](https://img.shields.io/badge/LICENCE-AGPL--3.0--or--later-F5C343?style=for-the-badge&labelColor=10151E)
 
 **ANKS LABS // BUILD. BREAK. REWIRE. LISTEN.**
 
-[![DOWNLOAD](https://img.shields.io/badge/DOWNLOAD-TEST_BUILD_0.28.0-EF343E?style=for-the-badge&labelColor=10151E)](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.28.0-preview)
+[![DOWNLOAD](https://img.shields.io/badge/DOWNLOAD-TEST_BUILD_0.29.0-EF343E?style=for-the-badge&labelColor=10151E)](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.29.0-preview)
 [![SOURCES](https://img.shields.io/badge/SOURCE-CODE-19B9FF?style=for-the-badge&labelColor=10151E)](https://github.com/olivershadd-star/Berhinger-Kick)
 [![RELEASES](https://img.shields.io/badge/ALL-BUILDS-F5C343?style=for-the-badge&labelColor=10151E)](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
@@ -67,9 +67,9 @@ Le premier grand objectif consiste à **reconstruire, compléter et améliorer l
 
 ## 04 // DOWNLOAD & FIRST LAUNCH — TÉLÉCHARGEMENT
 
-### [⬇ Download / Télécharger KICK 0.28.0 preview — Windows x64](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v0.28.0-preview/KickLab-Windows-x64-0.28.0-preview.zip)
+### [⬇ Download / Télécharger KICK 0.29.0 preview — Windows x64](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v0.29.0-preview/KickLab-Windows-x64-0.29.0-preview.zip)
 
-[Release 0.28.0](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.28.0-preview) · [All releases / Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
+[Release 0.29.0](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.29.0-preview) · [All releases / Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
 **EN — Quick start**
 
@@ -91,19 +91,19 @@ Le premier grand objectif consiste à **reconstruire, compléter et améliorer l
 
 **Samples / Échantillons :** the `samples` library is external and belongs to the user; no commercial samples are included. / La bibliothèque `samples` est externe et personnelle ; aucun son commercial n'est fourni.
 
-## 05 // WHAT WORKS IN 0.28.0? — FONCTIONS DE LA PREVIEW
+## 05 // WHAT WORKS IN 0.29.0? — FONCTIONS DE LA PREVIEW
 
 The following features are documented for the current **test build**. Some workflows still require additional testing and refinement.
 
 Les fonctions suivantes sont documentées pour la **version de test** actuelle. Certains comportements demandent encore des corrections et validations.
 
-**0.28.0 preview** adds multisample Keygroups with sixteen keyboard zones, per-zone root keys and ranges, and existing velocity layers. / **La 0.28.0** ajoute les Keygroups multisamples avec seize zones, une note de référence, une plage de clavier et des couches de vélocité par zone.
+**0.29.0 preview** adds playable Pad Perform progressions and diatonic triads or sevenths with per-pattern key and scale. / **La 0.29.0** ajoute des progressions jouables sur les pads et des accords de gamme à trois ou quatre notes, avec une tonalité par pattern.
 
 | Area / Domaine | Current capabilities / Fonctions actuelles |
 |:--|:--|
 | **Pads & kits** | 16 pads, savable Programs and kits / Programs et kits sauvegardables |
 | **Patterns** | 8 independent patterns A–H, 1–4 bars / 8 patterns indépendants de 1 à 4 mesures |
-| **Playing & editing / Jeu et édition** | Pad, Keygroup, Keyboard, Chords, Step, quantized REC, Events, List Edit |
+| **Playing & editing / Jeu et édition** | Pad, Keygroup, Keyboard, Chords, Pad Perform Progressions, Step, quantized REC, Events, List Edit |
 | **Sequencer / Séquenceur** | Graphical 16-track × 16-step grid / Grille graphique 16 pistes × 16 pas |
 | **Editing / Édition** | Copy, Paste, Duplicate, Clear for bars, patterns, pads and kits |
 | **Mixing / Mixage** | Track Mixer, Pad Mixer, mute, solo, dB meters / Vumètres en dB |
@@ -138,7 +138,7 @@ Les fonctions suivantes sont documentées pour la **version de test** actuelle. 
 **Public preview ≠ stable release. / Preview publique ≠ version stable.**
 
 - [x] Windows standalone port usable with mouse and keyboard / Portage Windows utilisable à la souris et au clavier
-- [x] Public test build 0.28.0 / Version de test 0.28.0
+- [x] Public test build 0.29.0 / Version de test 0.29.0
 - [x] Maschine+ and LPD8 mapping workflow documented / Mappings Maschine+ et LPD8 documentés
 - [ ] Complete and stabilize the original KICK port / Finaliser et fiabiliser le portage de KICK
 - [ ] Rebuild and refine the drum-machine sequencer / Reconstruire et améliorer le séquenceur de boîte à rythmes

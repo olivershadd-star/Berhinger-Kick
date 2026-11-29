@@ -104,6 +104,16 @@ struct StepEvent {
     int length=1;
 };
 inline constexpr int MelodyPolyphony=8;
+inline constexpr int PadChordVoices=4;
+using MelodyNotes=std::array<int,PadChordVoices>;
+inline constexpr MelodyNotes NoMelodyNotes={-1,-1,-1,-1};
+enum class ChordBank { Free, Degrees, Progressions };
+struct ChordSettings {
+    ChordBank bank=ChordBank::Free;
+    int tonic=60;
+    bool minor=false,sevenths=false;
+    bool isDefault()const{return bank==ChordBank::Free&&tonic==60&&!minor&&!sevenths;}
+};
 struct HarmonyNote {
     int step=0,note=0;
     StepEvent event;
@@ -141,6 +151,7 @@ struct SequenceData {
     PerformanceMode mode=PerformanceMode::Drum;
     int sourcePad=12;
     int rootNote=48;
+    ChordSettings chords;
     std::array<std::array<bool,MaxSequenceSteps>,Pads> drum{};
     std::array<int,MaxSequenceSteps> melody{};
     std::array<std::array<StepEvent,MaxSequenceSteps>,Pads> drumEvents{};
@@ -201,6 +212,8 @@ struct SongStep {
     int sequence=0;
     int repeats=1;
 };
+MelodyNotes chordForPad(const SequenceData& sequence,int pad,int playedNote=-1);
+int sequencerNote(const SequenceData& sequence,int pad);
 const char* insertEffectName(InsertEffect effect);
 int insertParameterCount(InsertEffect effect);
 const char* insertParameterName(InsertEffect effect,int parameter);
@@ -290,6 +303,7 @@ public:
     void setPerformanceMode(PerformanceMode mode);
     void setMelodicSourcePad(int pad);
     void setRootNote(int note);
+    void setChordSettings(ChordSettings settings);
     void selectTrack(int track);
     void setTrackLevel(int track,double level);
     void setTrackPan(int track,double pan);
@@ -309,7 +323,7 @@ public:
     // note < 0 records a drum hit on pad; otherwise it records the MIDI note.
     bool recordHit(int pad,int note,int quantizeDivision,int velocity=127);
     LiveMelodyNote pressMelody(int pad,int note,int rootNote,int velocity,int quantizeDivision,bool record);
-    std::array<LiveMelodyNote,3> pressMelodyNotes(int pad,const std::array<int,3>& notes,int rootNote,
+    std::array<LiveMelodyNote,PadChordVoices> pressMelodyNotes(int pad,const MelodyNotes& notes,int rootNote,
                                                 int velocity,int quantizeDivision,bool record);
     bool releaseMelody(LiveMelodyNote note);
     void finishMelodyRecording();
@@ -324,6 +338,8 @@ public:
     void setRepeatDivision(int division);
     void setRepeatVoice(int pad,int semitones,bool held);
     void holdArpeggioNote(int sourcePad,int note,bool held);
+    uint64_t holdArpeggioNotes(int sourcePad,const MelodyNotes& notes);
+    void releaseArpeggioNotes(const MelodyNotes& notes,uint64_t generation);
     Snapshot snapshot();
     // Fill an existing object so the Windows paint path can keep the large
     // project projection on the heap instead of constructing it on its stack.

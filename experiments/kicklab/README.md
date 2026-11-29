@@ -4,6 +4,8 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
+La version 0.29.0 ajoute **Degrés** et **Progressions** à **CHORDS**. Chaque pattern garde sa tonalité, sa gamme et le choix triade ou septième.
+
 La version 0.28.0 ajoute les **Keygroups multisamples**. Chaque Program Keygroup peut contenir seize zones jouables avec des WAV différents.
 
 La version 0.27.0 ajoute jusqu’à huit voix par pad mélodique. **Keyboard** et le clavier MIDI permettent de jouer plusieurs notes ensemble. **Chords** joue des triades. Chaque note d’un accord se règle dans **List Edit**.
@@ -21,7 +23,7 @@ La version 0.22.0 termine le lot d’édition **Step/Maschine** : les deux écra
 1. Extraire entièrement le ZIP dans un dossier accessible en écriture.
 2. Ouvrir **KickLab.exe**, en gardant le dossier **demo-kit** à côté. Les dossiers externes **samples** et **kits/User** sont créés automatiquement.
 3. Les boutons **A–H** sélectionnent huit patterns indépendants. Au premier lancement, chacun référence son Drum Program A–H ; A contient le kit de démonstration et B–H commencent vides. Un clic droit sur un pad charge un WAV dans le Program du pattern actif.
-4. **PAD MODE** joue les seize samples. Le dernier pad joué devient automatiquement la piste lorsque l'on passe sur **STEP**. Les touches Soft de l’écran A choisissent Bar 1–4 ; celles de B choisissent la piste, Events ou Follow. Les 18 raccourcis à droite proposent aussi Copy/Paste/Duplicate/Clear Bar. **KEYBOARD** répartit le sample sélectionné sur seize hauteurs. **CHORDS** joue des triades majeures ou mineures. **NOTE REPEAT / Arp** active et coupe l’arpège en mode mélodique, et **FOLLOW / Grid** choisit 1/4, 1/8 ou 1/16. `Select + pad` ou `Shift + pad` choisit explicitement une piste Step.
+4. **PAD MODE** joue les seize samples. Le dernier pad joué devient automatiquement la piste lorsque l'on passe sur **STEP**. Les touches Soft de l’écran A choisissent Bar 1–4 ; celles de B choisissent la piste, Events ou Follow. Les 18 raccourcis à droite proposent aussi Copy/Paste/Duplicate/Clear Bar. **KEYBOARD** répartit le sample sélectionné sur seize hauteurs. **CHORDS** ouvre les triades libres, les accords de gamme et les progressions. **NOTE REPEAT / Arp** active et coupe l’arpège en mode mélodique, et **FOLLOW / Grid** choisit 1/4, 1/8 ou 1/16. `Select + pad` ou `Shift + pad` choisit explicitement une piste Step.
 5. **PLUG-IN / Instance** ouvre le **Program Manager** : seize Programs sur les deux écrans, assignables au pattern courant. **PERFORM / FX** affiche les inserts. Choisir un slot et régler ses paramètres avec P1–P4 ou P5–P8. Les flèches `<` et `>` changent de page.
 6. **SAMPLING** ouvre l'éditeur détaillé. **PITCH / PAD EDIT** ouvre cinq pages : Sample, ADSR, Loop Sync, Drum et Layers. Sur Layers, P1 choisit L1–L4, P2/P3 règlent la plage de vélocité, P4 active Reverse ; un clic droit sur la barre d'écoute charge le WAV de cette couche. **BROWSER** parcourt toute l'arborescence du dossier `samples`.
 7. Armer **REC**, lancer **PLAY**, puis jouer les pads. **FOLLOW / Grid** choisit la correction à l'enregistrement : 1/4, 1/8 ou 1/16. **4 Sequences** sélectionne une séquence ; **8 Songs** construit l'arrangement.
@@ -92,7 +94,15 @@ L'import direct d'un WAV valide remet les réglages du pad à zéro et conserve 
 4. Joue avec **Keyboard**, les pads de Maschine+ ou le clavier MIDI dédié. Dans une plage commune, l’instrument choisit la zone chargée dont la note d’origine est la plus proche. La zone de plus petit numéro est prioritaire en cas d’égalité. Une note hors plage reste silencieuse.
 5. **REC** écrit les notes dans le pattern. **SÉQ** et **List Edit** partagent ces notes. **FILE → Sauver kit** enregistre les zones et les références WAV dans un fichier `.kickkit` réutilisable.
 
-## Pad Perform, séquences et Song
+## Pad Perform et progressions
+
+- Ouvre **CHORDS** et choisis **LIBRE**, **DEGRÉS** ou **PROGRESSIONS** sur les touches au-dessus de l’écran actif. Avec un Drum Program, sélectionne d’abord le pad dont tu veux jouer le sample. Un Keygroup sélectionne la zone adaptée à chaque note.
+- Les quatre potentiomètres sous l’écran règlent la banque, la tonique, la gamme majeure ou mineure naturelle, et le choix triade ou septième. **LIBRE** conserve les triades du mode Chords précédent.
+- **PROGRESSIONS** propose quatre rangées de quatre accords. Joue une rangée de gauche à droite, en partant de la rangée du bas pour les pads 1–4. **DEGRÉS** dispose les accords de la gamme par hauteur sur les seize pads.
+- Lance **REC + PLAY** avec **NOTE REPEAT** coupé pour enregistrer les accords. Chaque note garde sa vélocité et sa durée. Dans **SÉQ**, les lignes suivent la gamme de la banque. **LIST EDIT** donne accès à toutes les notes, même au-delà de la plage de la grille. Changer de banque ou de tonalité dans **DEGRÉS** ou **PROGRESSIONS** modifie le jeu des pads à venir.
+- Sur Maschine+, la banque utilise les assignations MIDI des seize pads. Le clavier MIDI dédié continue à jouer les notes reçues. **NOTE REPEAT** permet d’arpéger les accords en jouant.
+
+## Séquences et Song
 
 - Chaque projet contient seize séquences de une à quatre mesures, en doubles croches. L'écran **Sequences** choisit la séquence, la mesure visible et la longueur.
 - Chaque séquence conserve ses pistes de batterie et une piste mélodique. **PAD MODE** choisit une piste de sample, **KEYBOARD** travaille les hauteurs et **STEP** affiche les seize pas sur les pads.
@@ -100,7 +110,7 @@ L'import direct d'un WAV valide remet les réglages du pad à zéro et conserve 
 - **REC** arme l'enregistrement. Une fois PLAY actif, chaque pad joué est écrit sur la séquence courante. FOLLOW / Grid alterne entre 1/4, 1/8 et 1/16 ; l'enregistrement rythmique et mélodique utilise exactement la même grille que Step. STOP coupe le transport et désarme REC.
 - **EVENTS** ouvre les propriétés du step sélectionné. Les seize pads choisissent le step sans le supprimer ; gauche/droite ou la rotation 4D avancent et reculent. **P1 Velocity** règle 1–127, **P2 Probability** 0–100 %, **P3 Ratchet** ×1–×8 et **P4 Length** 1–16 steps. Enter bascule l'événement. Les valeurs s'appliquent aussi aux notes Keyboard, et REC capture la vélocité MIDI réelle.
 - **List Edit** reprend la table de notes du firmware KICK : événements triés par Time, Pad/Note, Length, Velocity, Probability et Ratchet. Un événement peut être déplacé vers un autre step ou un autre pad/note en conservant ses données. Une destination déjà occupée est protégée. Le menu 5 et Shift + EVENTS ouvrent cette vue sans modifier le mode de lecture du pattern.
-- **NOTE REPEAT / Arp** répète le pad Drum tenu ou parcourt les notes MIDI maintenues en Keyboard. La répétition est calculée dans le moteur audio à 1/4, 1/8 ou 1/16 et ne dépend pas du rafraîchissement graphique. **CHORDS** construit une triade sur le pad choisi et la confie à ce même arpégiateur.
+- **NOTE REPEAT / Arp** répète le pad Drum tenu ou parcourt les notes MIDI maintenues en Keyboard. La répétition est calculée dans le moteur audio à 1/4, 1/8 ou 1/16 et ne dépend pas du rafraîchissement graphique. **CHORDS** peut utiliser le même arpégiateur avec les accords des pads.
 - **Pad Notes** reprend la logique Pad Perform publiée dans KICK : modes chromatique, gamme majeure et gamme mineure, sample source et note racine. Un clic de pad, une touche AZERTY ou une note MIDI joue le sample source à une hauteur différente pour un Drum Program ou les zones du Keygroup actif. La transposition change aussi la durée, sans time-stretch.
 - **Next Sequence** affecte les séquences 1–16 aux pads. À l'arrêt, le choix est immédiat ; pendant la lecture, la nouvelle séquence est mise en attente jusqu'à la fin complète de la séquence courante.
 - **Song Editor** enchaîne jusqu'à 32 étapes, chacune composée d'une séquence et de 1 à 128 répétitions. `Lire` lance l'arrangement et s'arrête à sa fin.
@@ -132,7 +142,7 @@ L'élément **Browser** suit maintenant l'arborescence réelle. Haut/bas ou la r
 
 **FILE → Exporter le pattern actif en WAV** rend exactement une boucle du pattern sélectionné avec son Program, à son tempo et sa longueur de une à quatre mesures. L'export est stéréo PCM 24 bits à 48 kHz et passe par le véritable moteur : pitch, enveloppes, niveaux, panoramiques, mutes/solos, Master et quatre inserts par pad sont inclus. Le transport est arrêté à la fin de l'export.
 
-KICK Lab ouvre les projets **KICKLAB 1–18** et les kits **KICKKIT 1–5**. Les Keygroups multisamples sont écrits en **KICKLAB 18** dans les projets et en **KICKKIT 5** dans les kits. Les autres projets et kits conservent les formats 16–17 et 4.
+KICK Lab ouvre les projets **KICKLAB 1–19** et les kits **KICKKIT 1–5**. Les réglages de la banque d’accords d’un pattern sont écrits en **KICKLAB 19**. Les Keygroups multisamples utilisent **KICKLAB 18** lorsqu’il n’y a pas de réglage d’accords, et **KICKKIT 5** dans les kits.
 
 ## Code réutilisé et adaptations
 
@@ -151,7 +161,7 @@ Les corrections de 0.1.1 et 0.1.2 sont conservées : ordre des buffers, attente 
 
 Sortie fixe : PCM stéréo 16 bits à 48 kHz via WinMM, quatre buffers de 1 024 trames (environ 85 ms de réserve, plus le pilote). Pas d'ASIO ni de VST3 pour l'instant. Le séquenceur est quantifié au bloc de 256 trames (environ 5,33 ms), sans dérive cumulative du compteur. Le Master affiche `DSP`, la part de ce budget consommée, et `RETARDS`, le nombre de blocs ayant dépassé leur délai.
 
-Les progressions du Pad Perform KICK, l’automation Track Mute, les synthétiseurs et le reste du catalogue d’effets sont encore à porter.
+L’automation Track Mute, les synthétiseurs et le reste du catalogue d’effets sont encore à porter.
 
 ## Développer
 
@@ -172,7 +182,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 Avec MinGW-w64 : choisir le générateur `MinGW Makefiles` et `CMAKE_BUILD_TYPE=Release`. Pour tester le moteur sous Linux, omettre `-A x64` et utiliser `cmake --build build` puis `ctest --test-dir build --output-on-failure`.
 
-Les vérifications audio couvrent la lecture WAV, Reverse, les quatre couches Velocity/Cycle, les trois modes de déclenchement, Choke, Color Editor, Events et List Edit, Track Automation et FX Automation, la découpe, le choix des zones et couches Keygroup, les accords et les durées par note, Pad Perform, ADSR, les trente et un effets, les quatre inserts, Next Sequence, Song, la séparation Program/Pattern, Pad Mixer/Mutes, KICKLAB 16–18/KICKKIT 4–5 et leurs migrations, le mixage, la remise en file des buffers et la continuité sous activité graphique. Les tests automatisés ne remplacent pas un essai avec la carte son et les contrôleurs MIDI de l'utilisateur.
+Les vérifications audio couvrent la lecture WAV, Reverse, les quatre couches Velocity/Cycle, les trois modes de déclenchement, Choke, Color Editor, Events et List Edit, Track Automation et FX Automation, la découpe, le choix des zones et couches Keygroup, les progressions, les accords et les durées par note, Pad Perform, ADSR, les trente et un effets, les quatre inserts, Next Sequence, Song, la séparation Program/Pattern, Pad Mixer/Mutes, KICKLAB 16–19/KICKKIT 4–5 et leurs migrations, le mixage, la remise en file des buffers et la continuité sous activité graphique. Les tests automatisés ne remplacent pas un essai avec la carte son et les contrôleurs MIDI de l'utilisateur.
 
 ## Licences
 
