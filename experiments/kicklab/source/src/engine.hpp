@@ -272,6 +272,7 @@ public:
     bool exportCurrentPatternWav(const std::string&,std::string& error);
     bool open(const std::string&,std::string& error);
 private:
+    bool loadLayerImpl(int pad,int layer,const std::string& path,std::string& error,bool resetEdit);
     struct Impl; std::unique_ptr<Impl> impl;
 };
 }

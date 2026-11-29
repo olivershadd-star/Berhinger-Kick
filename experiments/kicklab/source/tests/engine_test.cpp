@@ -18,6 +18,81 @@ void check(bool b,const char* m){if(!b)throw std::runtime_error(m);}
 void wav(const std::string& file,int rate,int channels,int frames,double frequency=440,double amplitude=8000){std::ofstream f(std::filesystem::u8path(file),std::ios::binary);auto u16=[&](unsigned n){char b[2]={char(n),char(n>>8)};f.write(b,2);};auto u32=[&](unsigned n){u16(n);u16(n>>16);};f.write("RIFF",4);u32(36+frames*channels*2);f.write("WAVEfmt ",8);u32(16);u16(1);u16(channels);u32(rate);u32(rate*channels*2);u16(channels*2);u16(16);f.write("data",4);u32(frames*channels*2);for(int n=0;n<frames;++n)for(int c=0;c<channels;++c)u16(static_cast<uint16_t>(int16_t(amplitude*std::sin(2*3.141592653589793*frequency*n/rate))));}
 void rampWav(const std::string& file,int frames){std::ofstream f(std::filesystem::u8path(file),std::ios::binary);auto u16=[&](unsigned n){char b[2]={char(n),char(n>>8)};f.write(b,2);};auto u32=[&](unsigned n){u16(n);u16(n>>16);};f.write("RIFF",4);u32(36+frames*2);f.write("WAVEfmt ",8);u32(16);u16(1);u16(1);u32(48000);u32(96000);u16(2);u16(16);f.write("data",4);u32(frames*2);for(int n=0;n<frames;++n)u16(static_cast<uint16_t>(int16_t(100+29000.*n/std::max(1,frames-1))));}
 void extensibleWav(const std::string& file,int rate,int channels,int frames){std::ofstream f(std::filesystem::u8path(file),std::ios::binary);auto u16=[&](unsigned n){char b[2]={char(n),char(n>>8)};f.write(b,2);};auto u32=[&](unsigned n){u16(n);u16(n>>16);};const unsigned bytes=frames*channels*2;f.write("RIFF",4);u32(60+bytes);f.write("WAVEfmt ",8);u32(40);u16(0xfffe);u16(channels);u32(rate);u32(rate*channels*2);u16(channels*2);u16(16);u16(22);u16(16);u32(channels==1?4:3);u32(1);const char tail[12]={0,0,16,0,char(128),0,0,char(170),0,56,char(155),113};f.write(tail,12);f.write("data",4);u32(bytes);for(int n=0;n<frames;++n)for(int c=0;c<channels;++c)u16(static_cast<uint16_t>(int16_t(8000*std::sin(2*3.141592653589793*220*n/rate))));}
+void testSampleImport(const std::filesystem::path& dir){
+    const auto folder=dir/"XloopsX"/"Pack 140 BPM"/"20261128123456";
+    std::filesystem::create_directories(folder);
+    const auto changeRiffSize=[](const std::string& file,uint32_t size){
+        std::fstream stream(std::filesystem::u8path(file),std::ios::binary|std::ios::in|std::ios::out);
+        stream.seekp(4);
+        const unsigned char bytes[]={static_cast<unsigned char>(size),static_cast<unsigned char>(size>>8),
+                                     static_cast<unsigned char>(size>>16),static_cast<unsigned char>(size>>24)};
+        stream.write(reinterpret_cast<const char*>(bytes),sizeof(bytes));
+        check(bool(stream),"could not modify WAV fixture");
+    };
+
+    Engine engine;
+    std::string error;
+    const auto loop=(folder/"Groove_20261129123456_130BPM.wav").u8string();
+    wav(loop,Rate,1,4800);
+    check(engine.load(0,loop,error),error.c_str());
+    check(engine.snapshot().edits[0].loopSync&&engine.snapshot().edits[0].sourceBpm==130,
+          "nested loop did not use its filename BPM after a long numeric ID");
+    const auto unnamedLoop=(folder/"Groove.wav").u8string();
+    wav(unnamedLoop,Rate,1,Rate*2);
+    check(engine.load(0,unnamedLoop,error),error.c_str());
+    check(engine.snapshot().edits[0].loopSync&&engine.snapshot().edits[0].sourceBpm==120,
+          "XloopsX must enable Loop Sync without interpreting a pack name as BPM");
+
+    const auto extra=(dir/"extra-bytes.wav").u8string();
+    wav(extra,Rate,1,4800);
+    {
+        std::ofstream stream(std::filesystem::u8path(extra),std::ios::binary|std::ios::app);
+        stream.write("trailing-metadata",17);
+        check(bool(stream),"could not append WAV fixture bytes");
+    }
+    check(engine.load(2,extra,error),error.c_str());
+    for(const auto size:{0u,0xffffffffu}){
+        const auto placeholder=(dir/("riff-"+std::to_string(size)+".wav")).u8string();
+        wav(placeholder,Rate,1,4800);
+        changeRiffSize(placeholder,size);
+        check(engine.preview(placeholder,error),error.c_str());
+        check(engine.load(2,placeholder,error),error.c_str());
+    }
+    engine.stopPreview();
+
+    auto edit=engine.snapshot().edits[2];
+    edit.gain=.35;edit.semitones=-4;edit.start=.1;edit.color=9;
+    edit.inserts[1]=defaultInsertState(InsertEffect::PurestDrive);
+    engine.setEdit(2,edit);
+    const auto before=engine.snapshot();
+    const auto truncated=(dir/"truncated-fixture.wav").u8string();
+    wav(truncated,Rate,1,4800);
+    changeRiffSize(truncated,0xffffffffu);
+    std::filesystem::resize_file(std::filesystem::u8path(truncated),100);
+    check(!engine.load(2,truncated,error),"truncated data was accepted despite placeholder RIFF size");
+    const auto cutRiff=(dir/"cut-riff.wav").u8string();
+    wav(cutRiff,Rate,1,4800);
+    changeRiffSize(cutRiff,100);
+    check(!engine.load(2,cutRiff,error),"audio outside the declared RIFF body was accepted");
+    check(!engine.load(2,(dir/"missing-fixture.wav").u8string(),error),"missing WAV was accepted");
+    const auto after=engine.snapshot();
+    check(after.paths[2]==before.paths[2]&&after.layers[2][0].path==before.layers[2][0].path
+          &&after.edits[2].gain==edit.gain&&after.edits[2].semitones==edit.semitones
+          &&after.edits[2].start==edit.start&&after.edits[2].color==edit.color
+          &&after.edits[2].inserts[1].effect==edit.inserts[1].effect,
+          "rejected WAV changed the destination pad");
+    float block[Block*2];
+    engine.trigger(2);
+    engine.render(block);
+    check(engine.snapshot().active[2],"the previous sample stopped being playable after a rejected import");
+    check(engine.load(2,extra,error),error.c_str());
+    const auto reset=engine.snapshot();
+    const PadEdit defaults;
+    check(reset.edits[2].gain==defaults.gain&&reset.edits[2].color==edit.color
+          &&reset.edits[2].inserts[1].effect==defaults.inserts[1].effect
+          &&reset.edits[2].inserts[1].bypass==defaults.inserts[1].bypass,
+          "successful direct import did not reset settings and keep pad color");
+}
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -43,6 +118,7 @@ int main(int argc,char**argv){try{
     bool commandPressed=false;check(midiCommandTransition(MidiButtonMode::Toggle,-1,0,commandPressed)&&!commandPressed,"first zero-valued toggle press was lost");check(midiCommandTransition(MidiButtonMode::Toggle,0,127,commandPressed)&&commandPressed,"127-valued toggle press was lost");check(!midiCommandTransition(MidiButtonMode::Toggle,127,127,commandPressed),"unchanged toggle value retriggered");check(midiCommandTransition(MidiButtonMode::Gate,0,127,commandPressed)&&commandPressed&&midiCommandTransition(MidiButtonMode::Gate,127,0,commandPressed)&&!commandPressed,"gate press/release decoding failed");
     MidiPadBinding padBinding{0,12};check(padBinding.matches(0,12)&&!padBinding.matches(0,13)&&!padBinding.matches(1,12),"learned pad matching failed");
     auto dir=std::filesystem::absolute(argc>1?argv[1]:"test-output");std::filesystem::create_directories(dir);
+    testSampleImport(dir);
     auto path=[&](const char* n){return (dir/n).u8string();};
     wav(path("mono.wav"),48000,1,300);wav(path("resample.wav"),44100,2,4410);wav(path("long.wav"),48000,2,48000);wav(path("unity.wav"),48000,2,48000,997,32760);wav(path("layer-low.wav"),48000,1,4800,220,1000);wav(path("layer-high.wav"),48000,1,4800,220,10000);rampWav(path("ramp.wav"),4800);wav(path("Bass_Loop_130BPM.wav"),48000,2,int(std::llround(48000.*240./130.)));std::filesystem::create_directories(dir/"packs"/"industrial"/"loops");auto nested=(dir/"packs"/"industrial"/"loops"/"extensible.wav").u8string();extensibleWav(nested,48000,2,4800);
     Engine e;float block[Block*2];std::string error;

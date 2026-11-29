@@ -73,12 +73,19 @@ std::unique_ptr<AudioFile<float>> decode(const std::string& path) {
     if(length<44 || length>64*1024*1024) throw std::runtime_error("WAV invalide ou trop volumineux (maximum 64 Mo).");
     std::vector<uint8_t> raw(static_cast<size_t>(length)); in.seekg(0);
     if(!in.read(reinterpret_cast<char*>(raw.data()),length)) throw std::runtime_error("Lecture du fichier impossible.");
-    if(memcmp(raw.data(),"RIFF",4)||memcmp(raw.data()+8,"WAVE",4)||u32(raw,4)!=raw.size()-8)
+    if(memcmp(raw.data(),"RIFF",4)||memcmp(raw.data()+8,"WAVE",4))
         throw std::runtime_error("Utilise un WAV RIFF PCM 16/24/32 bits ou flottant 32 bits.");
+    // Some writers leave a placeholder or append bytes outside the RIFF body.
+    const auto riffSize=u32(raw,4);
+    size_t riffEnd=raw.size();
+    if(riffSize!=0&&riffSize!=0xffffffffu){
+        if(riffSize<4||riffSize>raw.size()-8)throw std::runtime_error("Taille RIFF invalide ou WAV tronque.");
+        riffEnd=8+size_t(riffSize);
+    }
     size_t fmt=0,data=0,bytes=0; bool seenFmt=false,seenData=false;
-    for(size_t p=12;p+8<=raw.size();) {
+    for(size_t p=12;p+8<=riffEnd;) {
         size_t n=u32(raw,p+4);
-        if(n>raw.size()-p-8) throw std::runtime_error("WAV tronque.");
+        if(n>riffEnd-p-8) throw std::runtime_error("WAV tronque.");
         if(!memcmp(raw.data()+p,"fmt ",4)) { if(seenFmt||n<16) throw std::runtime_error("Format WAV invalide."); fmt=p;seenFmt=true; }
         if(!memcmp(raw.data()+p,"data",4)) { if(seenData) throw std::runtime_error("Plusieurs blocs audio non pris en charge.");data=p;bytes=n;seenData=true; }
         p+=8+n+(n&1);
@@ -117,13 +124,22 @@ std::unique_ptr<AudioFile<float>> decode(const std::string& path) {
     return result;
 }
 bool detectLoopAndBpm(const std::string& path,double duration,double projectTempo,double& bpm){
-    std::string lower=path;std::transform(lower.begin(),lower.end(),lower.begin(),[](unsigned char c){return char(std::tolower(c));});
-    const bool loopName=lower.find("loop")!=std::string::npos;
+    const auto toLower=[](std::string text){
+        std::transform(text.begin(),text.end(),text.begin(),[](unsigned char c){return char(std::tolower(c));});
+        return text;
+    };
+    const auto lower=toLower(std::filesystem::u8path(path).stem().u8string());
+    // A library folder such as XloopsX can classify a file as a loop, but pack
+    // directory names and dates must never be interpreted as the file's tempo.
+    const bool loopName=toLower(path).find("loop")!=std::string::npos;
     bool named=false;double namedBpm=0;
     for(size_t begin=0;begin<lower.size();){
         while(begin<lower.size()&&!std::isdigit(static_cast<unsigned char>(lower[begin])))++begin;if(begin>=lower.size())break;
         size_t end=begin;while(end<lower.size()&&std::isdigit(static_cast<unsigned char>(lower[end])))++end;
-        const int value=std::stoi(lower.substr(begin,end-begin));const size_t nearEnd=std::min(lower.size(),end+4);
+        if(end-begin>3){begin=end;continue;}
+        int value=0;
+        for(size_t digit=begin;digit<end;++digit)value=value*10+(lower[digit]-'0');
+        const size_t nearEnd=std::min(lower.size(),end+4);
         const bool marked=lower.substr(end,nearEnd-end).find("bpm")!=std::string::npos||(begin>=3&&lower.substr(begin-3,3)=="bpm");
         if(value>=40&&value<=240&&(marked||loopName)){named=true;namedBpm=value;if(marked)break;}begin=end;
     }
@@ -289,27 +305,91 @@ struct Engine::Impl {
         if(layer!=bank.activeLayer){auto& previous=bank.layers[bank.activeLayer];previous.file=players[pad]->replaceFile({});previous.loaded=loaded[pad];bank.activeLayer=layer;auto& selected=bank.layers[layer];players[pad]->replaceFile(std::move(selected.file));loaded[pad]=selected.loaded;}
         const auto& selected=bank.layers[layer];const double velocityGain=bank.edit.layerPlay==LayerPlayType::Velocity?1.:velocity/127.;players[pad]->trigger(pitch,velocityGain,selected.reverse);
     }
+    // Caller holds mutex. Held peaks belong to the previous pad gain/FX.
+    void clearPadMeters(int pad){
+        state.trackPeaks[pad]=0;
+        trackMeterHold[pad]=0;
+        state.mixPeak=state.preLimiterPeak=state.peak=state.limiterReductionDb=0;
+        mixMeterHold=preMeterHold=outMeterHold=0;
+    }
     ~Impl(){graph->teardown();buffer.reset();graph.reset();}
 };
 Engine::Engine():impl(std::make_unique<Impl>()) {} Engine::~Engine()=default;
 void Engine::resetProject(){impl=std::make_unique<Impl>();}
 bool Engine::load(int pad,const std::string& path,std::string& error,bool preserveEdit) {
-    if(pad<0||pad>=Pads){error="Pad invalide.";return false;}if(!preserveEdit){PadEdit reset;{std::lock_guard<std::mutex> lock(impl->mutex);reset.color=impl->state.edits[pad].color;}setEdit(pad,reset);}return loadLayer(pad,0,path,error);
+    return loadLayerImpl(pad,0,path,error,!preserveEdit);
 }
 bool Engine::loadLayer(int pad,int layer,const std::string& path,std::string& error){
+    return loadLayerImpl(pad,layer,path,error,false);
+}
+bool Engine::loadLayerImpl(int pad,int layer,const std::string& path,std::string& error,bool resetEdit){
     if(pad<0||pad>=Pads||layer<0||layer>=PadLayers){error="Pad ou couche invalide.";return false;}
     try{
-        auto file=decode(path);std::vector<float> waveform(320,0);const auto& samples=file->samples[0];for(size_t i=0;i<samples.size();++i){size_t j=std::min<size_t>(319,i*320/samples.size());waveform[j]=std::max(waveform[j],std::abs(samples[i]));}
-        const auto name=std::filesystem::u8path(path).stem().u8string();const double duration=double(samples.size())/Rate;PadEdit edit;double projectTempo=120;
-        {std::lock_guard<std::mutex> lock(impl->mutex);edit=impl->state.edits[pad];projectTempo=impl->state.tempo;}
-        if(layer==0){double sourceBpm=edit.sourceBpm;edit.loopSync=detectLoopAndBpm(path,duration,projectTempo,sourceBpm);if(edit.loopSync)edit.sourceBpm=sourceBpm;}
+        int program;
+        double projectTempo;
+        {
+            std::lock_guard<std::mutex> lock(impl->mutex);
+            program=impl->state.program;
+            projectTempo=impl->state.tempo;
+        }
+        auto file=decode(path);
+        std::vector<float> waveform(320,0);
+        const auto& samples=file->samples[0];
+        for(size_t i=0;i<samples.size();++i){
+            const size_t point=std::min<size_t>(319,i*320/samples.size());
+            waveform[point]=std::max(waveform[point],std::abs(samples[i]));
+        }
+        auto layerName=std::filesystem::u8path(path).stem().u8string();
+        auto layerPath=path;
+        auto primaryName=layer==0?layerName:std::string{};
+        auto primaryPath=layer==0?path:std::string{};
+        auto primaryWaveform=layer==0?waveform:std::vector<float>{};
+        const double duration=double(samples.size())/Rate;
+        double sourceBpm=0;
+        const bool loopSync=layer==0&&detectLoopAndBpm(path,duration,projectTempo,sourceBpm);
+        // Prepare the new chain before locking or publishing any pad change.
+        auto replacementEffects=resetEdit?std::make_unique<PadEffects>(PadEdit{}):nullptr;
         std::unique_ptr<AudioFile<float>> retired;
-        {std::scoped_lock lock(impl->mutex,impl->metadataMutex,impl->audioMutex);auto& bank=impl->banks[impl->state.program][pad];auto& destination=bank.layers[layer];const bool wasLoaded=destination.loaded;
-            destination.name=name;destination.path=path;destination.waveform=std::move(waveform);destination.duration=duration;destination.loaded=true;
-            if(layer==bank.activeLayer){retired=impl->players[pad]->replaceFile(std::move(file));impl->loaded[pad]=true;}else destination.file=std::move(file);
+        {
+            std::scoped_lock lock(impl->mutex,impl->metadataMutex,impl->audioMutex);
+            auto& state=impl->state;
+            if(state.program!=program){
+                error="Le Program actif a changé pendant le chargement.";
+                return false;
+            }
+            auto& bank=impl->banks[program][pad];
+            auto& destination=bank.layers[layer];
+            auto& player=*impl->players[pad];
+            const bool wasLoaded=destination.loaded;
+            destination.name=std::move(layerName);
+            destination.path=std::move(layerPath);
+            destination.waveform=std::move(waveform);
+            destination.duration=duration;
+            destination.loaded=true;
+            if(layer==bank.activeLayer){
+                retired=player.replaceFile(std::move(file));
+                impl->loaded[pad]=true;
+            }else{
+                destination.file=std::move(file);
+            }
             if(!wasLoaded){std::array<int,PadLayers> valid{};int count=0;for(int i=0;i<PadLayers;++i)if(bank.layers[i].loaded)valid[count++]=i;for(int i=0;i<count;++i){bank.layers[valid[i]].velocityStart=1+i*127/count;bank.layers[valid[i]].velocityEnd=(i+1)*127/count;}}
-            if(layer==0){bank.edit=edit;impl->state.edits[pad]=edit;impl->players[pad]->edit=edit;impl->players[pad]->effects->sync(edit);impl->state.names[pad]=name;impl->state.paths[pad]=path;impl->state.waveforms[pad]=destination.waveform;impl->state.durations[pad]=duration;}
-            impl->state.active[pad]=false;impl->state.progress[pad]=0;
+            if(layer==0){
+                auto edit=resetEdit?PadEdit{}:bank.edit;
+                edit.color=bank.edit.color;
+                edit.loopSync=loopSync;
+                if(loopSync)edit.sourceBpm=sourceBpm;
+                bank.edit=state.edits[pad]=player.edit=edit;
+                state.names[pad]=std::move(primaryName);
+                state.paths[pad]=std::move(primaryPath);
+                state.waveforms[pad]=std::move(primaryWaveform);
+                state.durations[pad]=duration;
+            }
+            if(replacementEffects){
+                player.effects.swap(replacementEffects);
+                for(auto& slot:impl->appliedEffectAutomation[pad])slot.fill(-2);
+                impl->clearPadMeters(pad);
+            }
+            state.active[pad]=false;state.progress[pad]=0;
         }return true;
     }catch(const std::exception& exception){error=exception.what();return false;}
 }
@@ -358,7 +438,7 @@ void Engine::setEdit(int pad,const PadEdit& requested){
     // A held peak from the previous gain/FX setting is no longer meaningful.
     // Clear it immediately so lowering a pad does not keep showing a red value
     // for seconds and falsely suggest that the new setting still clips.
-    impl->state.trackPeaks[pad]=0;impl->trackMeterHold[pad]=0;impl->state.mixPeak=impl->state.preLimiterPeak=impl->state.peak=impl->state.limiterReductionDb=0;impl->mixMeterHold=impl->preMeterHold=impl->outMeterHold=0;
+    impl->clearPadMeters(pad);
 }
 void Engine::setLayerVelocityRange(int pad,int layer,int start,int end){
     if(pad<0||pad>=Pads||layer<0||layer>=PadLayers)return;start=std::clamp(start,1,127);end=std::clamp(end,start,127);

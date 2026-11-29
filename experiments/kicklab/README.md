@@ -4,7 +4,7 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
-La version 0.24.3 consolide les tests de la machine : Browser et Pad Edit suivent toujours le pad visible, l'ouverture d'un projet efface les états transitoires de l'interface, les modifications persistantes signalent correctement le projet comme modifié, les instantanés audio restent cohérents et le rafraîchissement graphique ne recopie plus tout le projet à 60 Hz. Elle conserve le **double-clic souris** du Browser, l'extension **AUTO** aux paramètres d'effets et les trois rôles MIDI simultanés : Maschine+, LPD8 et MPK Mini.
+La version 0.24.4 corrige l'activation accidentelle d'AUTO WRITE par des boutons MIDI en attente d'implémentation, accepte davantage de WAV et conserve le son et les réglages du pad si un chargement échoue. Browser et Pad Edit continuent de suivre le pad visible, avec les trois rôles MIDI simultanés de la 0.24.3.
 
 La version 0.22.0 termine le lot d’édition **Step/Maschine** : les deux écrans affichent la piste, la mesure d’édition fixe, la tête de lecture et les 16 steps ; Bar 1–4, Follow, Track −/+, Copy/Paste/Duplicate/Clear Bar restent disponibles pendant Play. Les neuf emplacements vides deviennent 18 raccourcis contextuels pour Step, Pad/Kit, Pattern et Mixer. KICKMIDI 6 conserve le comportement Toggle/Gate, les Q-Links absolus travaillent par pas précis, et seule la page de pads active pilote KICK. Le Track Mixer distingue maintenant le gain du pad du niveau de piste et remet ses crêtes à zéro après un changement de gain.
 
@@ -41,7 +41,7 @@ La surface principale expose maintenant le slot d'effet sélectionné directemen
 - **Volume** : réglage indépendant par pad, de 0 à 200 %, lissé pendant la lecture.
 - **Accordage** : de −24 à +24 demi-tons. Il s'agit d'une transposition par vitesse de lecture : la durée change aussi, sans time-stretch.
 - **Fondus** : de 0 à 20 ms au début et à la fin, limités à la moitié de la zone lue. Valeur initiale : 2 ms.
-- **Loop Sync** : la troisième page de Pad Edit active la synchronisation et règle le BPM source de 40 à 240. Les chemins ou noms contenant `loop` activent automatiquement Sync ; un nombre marqué `BPM` est repris, sinon le moteur déduit le nombre de mesures le plus plausible. Cette première synchronisation utilise la vitesse de lecture : elle suit exactement le tempo mais modifie aussi la hauteur, sans time-stretch spectral.
+- **Loop Sync** se règle dans la troisième page de Pad Edit. Un chemin ou nom contenant `loop` peut activer la synchro. Le BPM vient du nom du WAV ou est déduit de sa durée. La synchronisation ajuste la vitesse de lecture et donc aussi la hauteur.
 - **Slots 1 à 4** : sélectionner un slot, puis choisir une catégorie et un effet. Les effets sont traités dans l'ordre 1 → 4.
 - **Encodeur 4D** : dans Sample & FX, tourner sélectionne les slots 1 à 4, appuyer ouvre le choix d'effet et gauche/droite change la page de paramètres.
 - La rotation 4D de Maschine est absolue : droite augmente la valeur et avance dans les slots, gauche la diminue et recule. Dans FX, haut/bas choisit également le slot précédent/suivant, gauche/droite change la page et Enter ouvre le choix de l'effet. La sélection boucle entre les slots 1 et 4.
@@ -67,7 +67,7 @@ Les cinq pages **Pad Edit** regroupent Sample, ADSR, Loop Sync, comportement Dru
 
 La découpe, l'accordage, les fondus et l'enveloppe sont appliqués au prochain déclenchement. Le volume évolue pendant la lecture avec lissage. La chaîne est : lecteur AudIO étendu → ADSR → inserts 1 à 4 → volume du pad → bus AudIO → volume général.
 
-Charger un nouveau WAV sur un pad remet ses réglages à zéro. Cela coupe la voix de ce pad ; les autres pads continuent. Un nouveau déclenchement relance le sample : cette version n'a qu'une voix par pad.
+L'import direct d'un WAV valide remet les réglages du pad à zéro et conserve sa couleur. Le Browser conserve les réglages, avec une détection du Loop Sync pour le nouveau sample. Si un WAV est refusé, le pad garde son son et ses réglages.
 
 ## Programs et patterns
 
