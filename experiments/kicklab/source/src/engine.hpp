@@ -97,6 +97,7 @@ struct StepEvent {
     int length=1;
 };
 enum class TrackAutomationParameter { Level=0, Pan=1 };
+enum class SampleEditAction { KeepRegion, Reverse, FadeIn, FadeOut };
 struct TrackAutomation {
     // -1 means that no point exists at this step. Values use a fixed 0..1000
     // range so projects are deterministic and the audio thread never needs to
@@ -174,6 +175,9 @@ public:
     Engine& operator=(const Engine&)=delete;
     bool load(int pad,const std::string& path,std::string& error,bool preserveEdit=false);
     bool loadLayer(int pad,int layer,const std::string& path,std::string& error);
+    bool editSample(int pad,SampleEditAction action,const std::string& folder,std::string& error);
+    bool canUndoSampleEdit(int pad);
+    bool undoSampleEdit(int pad,std::string& error);
     bool preview(const std::string& path,std::string& error);
     void stopPreview();
     void trigger(int pad);

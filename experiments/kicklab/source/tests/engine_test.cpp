@@ -2,6 +2,7 @@
 #include "engine.hpp"
 #include "audio_queue.hpp"
 #include "control_surface.hpp"
+#include <algorithm>
 #include <thread>
 #include <atomic>
 #include <fstream>
@@ -13,6 +14,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iomanip>
+#include <iterator>
 using namespace lab;
 void check(bool b,const char* m){if(!b)throw std::runtime_error(m);}
 void wav(const std::string& file,int rate,int channels,int frames,double frequency=440,double amplitude=8000){std::ofstream f(std::filesystem::u8path(file),std::ios::binary);auto u16=[&](unsigned n){char b[2]={char(n),char(n>>8)};f.write(b,2);};auto u32=[&](unsigned n){u16(n);u16(n>>16);};f.write("RIFF",4);u32(36+frames*channels*2);f.write("WAVEfmt ",8);u32(16);u16(1);u16(channels);u32(rate);u32(rate*channels*2);u16(channels*2);u16(16);f.write("data",4);u32(frames*channels*2);for(int n=0;n<frames;++n)for(int c=0;c<channels;++c)u16(static_cast<uint16_t>(int16_t(amplitude*std::sin(2*3.141592653589793*frequency*n/rate))));}
@@ -93,6 +95,110 @@ void testSampleImport(const std::filesystem::path& dir){
           &&reset.edits[2].inserts[1].bypass==defaults.inserts[1].bypass,
           "successful direct import did not reset settings and keep pad color");
 }
+void testSampleEditor(const std::filesystem::path& dir){
+    const auto library=dir/"samples";
+    const auto edits=library/"Editions";
+    std::filesystem::create_directories(library);
+    const auto original=(library/"editor-ramp.wav").u8string();
+    rampWav(original,400);
+    const auto readBytes=[](const std::string& path){
+        std::ifstream stream(std::filesystem::u8path(path),std::ios::binary);
+        check(bool(stream),"could not read sample editor fixture");
+        return std::vector<unsigned char>(std::istreambuf_iterator<char>(stream),{});
+    };
+    const auto wavSample=[](const std::vector<unsigned char>& bytes,int frame,int channel=0){
+        const size_t offset=56+size_t(frame)*8+size_t(channel)*4;
+        check(offset+4<=bytes.size(),"edited sample is shorter than expected");
+        uint32_t bits=0;
+        for(unsigned i=0;i<4;++i)bits|=uint32_t(bytes[offset+i])<<(i*8);
+        float value;
+        std::memcpy(&value,&bits,4);
+        return value;
+    };
+    const auto expected=[](int frame){return (100+29000.*frame/399.)/32768.;};
+    const auto originalBytes=readBytes(original);
+    Engine engine;
+    std::string error;
+    constexpr int pad=3;
+    check(engine.load(pad,original,error),error.c_str());
+    const auto layer=(library/"secondary.wav").u8string();
+    wav(layer,Rate,1,400);
+    check(engine.loadLayer(pad,1,layer,error),error.c_str());
+    engine.setLayerVelocityRange(pad,0,1,63);
+    engine.setLayerVelocityRange(pad,1,64,127);
+    auto edit=engine.snapshot().edits[pad];
+    edit.start=.25;edit.end=.75;edit.gain=.6;edit.semitones=-3;
+    edit.loopSync=true;edit.sourceBpm=125;
+    edit.inserts[2]=defaultInsertState(InsertEffect::Chorus);
+    engine.setEdit(pad,edit);
+    engine.toggle(pad,0);
+    engine.setStepEvent(pad,0,StepEvent{50,100,1,1});
+
+    check(engine.editSample(pad,SampleEditAction::KeepRegion,edits.u8string(),error),error.c_str());
+    const auto trimmed=engine.snapshot();
+    const auto trimBytes=readBytes(trimmed.paths[pad]);
+    check(trimmed.paths[pad]!=original&&trimBytes.size()==56+200*8,"trim did not create a 200-frame derived WAV");
+    check(std::abs(wavSample(trimBytes,0)-expected(100))<.001&&
+          std::abs(wavSample(trimBytes,199,1)-expected(299))<.001,
+          "trim WAV does not match the playback markers");
+    check(trimmed.edits[pad].start==0&&trimmed.edits[pad].end==1&&
+          trimmed.edits[pad].gain==edit.gain&&trimmed.edits[pad].semitones==edit.semitones&&
+          trimmed.edits[pad].loopSync&&trimmed.edits[pad].sourceBpm==125&&
+          trimmed.edits[pad].inserts[2].effect==InsertEffect::Chorus&&trimmed.pattern[pad][0]&&
+          trimmed.layers[pad][1].path==layer&&trimmed.layers[pad][1].velocityStart==64,
+          "trim changed unrelated pad settings, a layer, or the pattern");
+    check(engine.canUndoSampleEdit(pad)&&!engine.canUndoSampleEdit(0),"undo is not specific to the edited pad");
+    check(!engine.editSample(pad,SampleEditAction::Reverse,original,error),"editor accepted a file as output directory");
+    check(engine.canUndoSampleEdit(pad)&&engine.snapshot().paths[pad]==trimmed.paths[pad],
+          "failed write changed the pad or discarded undo");
+
+    engine.setPadLevel(pad,.43);
+    check(engine.undoSampleEdit(pad,error),error.c_str());
+    const auto restored=engine.snapshot();
+    check(restored.paths[pad]==original&&restored.edits[pad].start==.25&&restored.edits[pad].end==.75&&
+          restored.edits[pad].gain==.43&&!engine.canUndoSampleEdit(pad),
+          "undo did not restore the previous WAV and markers while keeping the current mixer");
+    check(engine.editSample(pad,SampleEditAction::KeepRegion,edits.u8string(),error),error.c_str());
+    check(engine.snapshot().paths[pad]!=trimmed.paths[pad]&&readBytes(trimmed.paths[pad])==trimBytes,
+          "a second edit overwrote an existing WAV");
+    check(engine.undoSampleEdit(pad,error),error.c_str());
+
+    check(engine.editSample(pad,SampleEditAction::Reverse,edits.u8string(),error),error.c_str());
+    const auto reversed=readBytes(engine.snapshot().paths[pad]);
+    check(std::abs(wavSample(reversed,99)-expected(99))<.001&&
+          std::abs(wavSample(reversed,100)-expected(299))<.001&&
+          std::abs(wavSample(reversed,299)-expected(100))<.001&&
+          std::abs(wavSample(reversed,300)-expected(300))<.001,
+          "reverse did not stay inside the selection");
+    check(engine.undoSampleEdit(pad,error),error.c_str());
+    check(engine.editSample(pad,SampleEditAction::FadeIn,edits.u8string(),error),error.c_str());
+    const auto fadeIn=readBytes(engine.snapshot().paths[pad]);
+    check(wavSample(fadeIn,100)==0&&std::abs(wavSample(fadeIn,299)-expected(299))<.001&&
+          std::abs(wavSample(fadeIn,150)-expected(150)*50./199.)<.001,
+          "fade in did not ramp from silence to the original level");
+    check(engine.undoSampleEdit(pad,error),error.c_str());
+    check(engine.editSample(pad,SampleEditAction::FadeOut,edits.u8string(),error),error.c_str());
+    const auto finalPath=engine.snapshot().paths[pad];
+    const auto fadeOut=readBytes(finalPath);
+    check(std::abs(wavSample(fadeOut,100)-expected(100))<.001&&wavSample(fadeOut,299,1)==0&&
+          std::abs(wavSample(fadeOut,300)-expected(300))<.001,
+          "fade out did not reach silence at the selection end");
+    check(readBytes(original)==originalBytes,"sample editor modified the source WAV");
+    const auto kit=(dir/"editor.kickkit").u8string();
+    check(engine.saveKit(kit,library.u8string(),error),error.c_str());
+    check(engine.load(pad,original,error)&&!engine.canUndoSampleEdit(pad),"new import retained stale undo");
+    check(engine.openKit(kit,library.u8string(),error),error.c_str());
+    const auto reopened=engine.snapshot();
+    check(std::filesystem::u8path(reopened.paths[pad])==std::filesystem::u8path(finalPath)&&
+          reopened.pattern[pad][0]&&!engine.canUndoSampleEdit(pad),
+          "kit did not restore the edited sample without disturbing the pattern");
+    float block[Block*2];
+    engine.setPlaying(true);
+    engine.render(block);
+    check(engine.snapshot().active[pad]||
+          std::any_of(block,block+Block*2,[](float sample){return std::abs(sample)>1e-6f;}),
+          "pattern could not play its edited sample after reopening the kit");
+}
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -119,6 +225,7 @@ int main(int argc,char**argv){try{
     MidiPadBinding padBinding{0,12};check(padBinding.matches(0,12)&&!padBinding.matches(0,13)&&!padBinding.matches(1,12),"learned pad matching failed");
     auto dir=std::filesystem::absolute(argc>1?argv[1]:"test-output");std::filesystem::create_directories(dir);
     testSampleImport(dir);
+    testSampleEditor(dir/"editor");
     auto path=[&](const char* n){return (dir/n).u8string();};
     wav(path("mono.wav"),48000,1,300);wav(path("resample.wav"),44100,2,4410);wav(path("long.wav"),48000,2,48000);wav(path("unity.wav"),48000,2,48000,997,32760);wav(path("layer-low.wav"),48000,1,4800,220,1000);wav(path("layer-high.wav"),48000,1,4800,220,10000);rampWav(path("ramp.wav"),4800);wav(path("Bass_Loop_130BPM.wav"),48000,2,int(std::llround(48000.*240./130.)));std::filesystem::create_directories(dir/"packs"/"industrial"/"loops");auto nested=(dir/"packs"/"industrial"/"loops"/"extensible.wav").u8string();extensibleWav(nested,48000,2,4800);
     Engine e;float block[Block*2];std::string error;

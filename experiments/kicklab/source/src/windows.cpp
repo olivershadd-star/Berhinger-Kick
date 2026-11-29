@@ -250,7 +250,7 @@ public:
         case T::Ideas:if(pressed)showSurfaceSong(surface.focusedDisplay);break;
         case T::Mixer:if(pressed){if(surface.shift)showSurfacePadMixer(0);else showSurfaceMixer(0);}break;
         case T::Browser:if(pressed)showSurfaceBrowser(surface.focusedDisplay);break;
-        case T::Sampling:if(pressed){tab=1;status=L"Sampler / Sample Editor KICK.";}break;
+        case T::Sampling:if(pressed)openSampleEditor();break;
         case T::FileSave:if(pressed){if(surface.shift)project(true);else fileMenu();}break;
         case T::Settings:if(pressed)settingsMenu();break;
         case T::Follow:if(pressed)cycleRecordQuantize();break;
@@ -285,7 +285,7 @@ public:
         if(type==0x90||type==0x80){
             bool commandNoteMatched=false;for(const auto& binding:midiCommands)if(binding.kind==lab::MidiMessageKind::Note&&binding.channel==channel&&binding.number==data1){commandNoteMatched=true;break;}
             const bool pressed=type==0x90&&data2>0;bool matched=commandNoteMatched;auto snapshot=engine.snapshot();const auto& sequence=snapshot.sequences[snapshot.sequence];
-            if(!commandNoteMatched&&(padMode==1||padMode==2)&&sequence.mode!=lab::PerformanceMode::Drum){
+            if(!commandNoteMatched&&tab!=1&&(padMode==1||padMode==2)&&sequence.mode!=lab::PerformanceMode::Drum){
                 if(snapshot.noteRepeat){engine.holdArpeggioNote(sequence.sourcePad,data1,pressed);if(padMode==2){const int third=sequence.mode==lab::PerformanceMode::Minor?3:4;engine.holdArpeggioNote(sequence.sourcePad,std::min(127,data1+third),pressed);engine.holdArpeggioNote(sequence.sourcePad,std::min(127,data1+7),pressed);}}
                 else if(pressed){engine.triggerVelocity(sequence.sourcePad,data1-sequence.rootNote,data2);if(recordArmed&&engine.recordHit(sequence.sourcePad,data1,recordQuantize,data2))markProjectDirty();}else engine.releasePerformancePad(0);matched=true;
             }else if(!commandNoteMatched)for(int local=0;local<lab::SurfacePads;++local){const int target=padGroup*lab::SurfacePads+local;if(midiPads[target].matches(channel,data1)){dispatch({lab::SurfaceAction::PadPress,local,data2,0,pressed});matched=true;break;}}
@@ -326,7 +326,7 @@ public:
     void load(const std::wstring& path){if(path.empty())return;std::string error;if(engine.load(selected,utf8(path),error)){markProjectDirty();status=L"WAV chargé sur le pad "+padName(selected)+L". Conversion à 48 kHz si nécessaire.";play(selected);}else MessageBoxW(window,wide(error).c_str(),L"Chargement WAV",MB_OK|MB_ICONINFORMATION);}
     void sampleMenu(){HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,700,L"Factory Sample Library");AppendMenuW(menu,MF_STRING,701,L"Importer depuis l'ordinateur");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,702,L"Ouvrir le dossier de la bibliothèque");POINT p;GetCursorPos(&p);int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);DestroyMenu(menu);if(choice==700)load(choose(false,false,library));else if(choice==701)load(choose(false,false));else if(choice==702)ShellExecuteW(window,L"open",library.c_str(),nullptr,nullptr,SW_SHOWNORMAL);}
     void savePadToLibrary(){auto s=engine.snapshot();if(s.paths[selected].empty()){MessageBoxW(window,L"Charge d'abord un WAV sur ce pad.",L"Factory Sample Library",MB_OK|MB_ICONINFORMATION);return;}auto source=std::filesystem::u8path(s.paths[selected]);auto folder=browsers[surface.focusedDisplay].directory;if(folder.empty()||!std::filesystem::is_directory(folder))folder=library;auto destinationText=choose(true,false,folder,source.filename().wstring());if(destinationText.empty())return;auto destination=std::filesystem::path(destinationText);std::error_code ec;if(std::filesystem::exists(destination,ec)&&std::filesystem::equivalent(source,destination,ec)){status=L"Ce WAV est déjà dans la bibliothèque : "+destination.filename().wstring();return;}ec.clear();std::filesystem::copy_file(source,destination,std::filesystem::copy_options::overwrite_existing,ec);if(ec){MessageBoxW(window,(L"Copie impossible : "+wide(ec.message())).c_str(),L"Factory Sample Library",MB_OK|MB_ICONINFORMATION);return;}std::string loadError;if(engine.load(selected,destination.u8string(),loadError,true)){markProjectDirty();status=L"WAV ajouté à la bibliothèque : "+destination.filename().wstring();}else status=L"WAV copié, mais impossible de rattacher le pad : "+wide(loadError);}
-    void updateProjectTitle(){if(!window)return;const auto name=currentProject.empty()?L"Nouveau projet":currentProject.filename().wstring();SetWindowTextW(window,(L"KICK Lab 0.24.4 — "+name+(projectDirty?L" *":L"")).c_str());}
+    void updateProjectTitle(){if(!window)return;const auto name=currentProject.empty()?L"Nouveau projet":currentProject.filename().wstring();SetWindowTextW(window,(L"KICK Lab 0.25.0 — "+name+(projectDirty?L" *":L"")).c_str());}
     void markProjectDirty(){if(!projectDirty){projectDirty=true;updateProjectTitle();}}
     bool saveProjectAs(){
         const auto suggested=currentProject.empty()?L"Nouveau-projet.kicklab":currentProject.filename().wstring();auto p=choose(true,true,currentProject.parent_path(),suggested);if(p.empty())return false;
@@ -399,6 +399,15 @@ public:
     }
     void releasePad(int p){const auto module=surface.displays[surface.focusedDisplay].module;if(module==lab::DisplayModule::NextSequence||module==lab::DisplayModule::Song)return;auto snapshot=engine.snapshot();const auto& sequence=snapshot.sequences[snapshot.sequence];if(snapshot.noteRepeat&&snapshot.arpeggiator){const int note=engine.performanceNote(p);const int third=sequence.mode==lab::PerformanceMode::Minor?3:4;engine.holdArpeggioNote(sequence.sourcePad,note,false);if(padMode==2){engine.holdArpeggioNote(sequence.sourcePad,std::min(127,note+third),false);engine.holdArpeggioNote(sequence.sourcePad,std::min(127,note+7),false);}}else if(snapshot.noteRepeat)engine.setRepeatVoice(p,0,false);else if(sequence.mode!=lab::PerformanceMode::Drum)engine.releasePerformancePad(p);else engine.release(p);}
     void dispatch(const lab::SurfaceEvent& event){
+        if(tab==1&&event.action==lab::SurfaceAction::PadPress&&event.index>=0&&event.index<lab::SurfacePads){
+            if(event.pressed){
+                selectPad(event.index);
+                engine.triggerVelocity(event.index,0,event.value>0?event.value:127);
+            }else{
+                engine.release(event.index);
+            }
+            return;
+        }
         switch(event.action){
         case lab::SurfaceAction::PadPress:{if(event.index>=0&&event.index<lab::SurfacePads){const auto module=surface.displays[surface.focusedDisplay].module;if(event.pressed&&module==lab::DisplayModule::EditOperations){selectEditOperationPad(event.index);}else if(event.pressed&&module==lab::DisplayModule::Events){eventStep=event.index;auto& binding=surface.displays[surface.focusedDisplay];binding.slot=eventStep;binding.pad=stepTrack;status=L"Events — step "+number(eventStep+1)+L" sélectionné ; P1 vélocité, P2 probabilité, P3 ratchet, P4 longueur.";}else if(event.pressed&&module==lab::DisplayModule::ColorEditor){applySurfaceColor(event.index);}else if(event.pressed&&module==lab::DisplayModule::ListEdit){selectListEditTrack(event.index);}else if(event.pressed&&module==lab::DisplayModule::PadMute){selectPad(event.index);toggleProgramPadMute(event.index);}else if(event.pressed&&module==lab::DisplayModule::PadMixer){selectPad(event.index);status=L"Pad Mixer — pad "+padName(event.index)+L" sélectionné.";}else if(event.pressed&&module==lab::DisplayModule::TrackMute){selectTrack(event.index);if(surface.shift)toggleTrackSolo(event.index);else toggleTrackMute(event.index);}else if(event.pressed&&soloLatch){selectTrack(event.index);toggleTrackSolo(event.index);status=L"Solo piste "+number(event.index+1)+L" basculé.";}else if(event.pressed&&muteLatch){selectTrack(event.index);toggleTrackMute(event.index);status=L"Mute piste "+number(event.index+1)+L" basculé.";}else if(padMode==3){if(event.pressed&&(selectLatch||surface.shift)){selectTrack(event.index);const auto snapshot=engine.snapshot();if(snapshot.sequences[snapshot.sequence].mode==lab::PerformanceMode::Drum)selectPad(event.index);if(selectLatch)selectLatch=false;status=L"Step — piste "+number(stepTrack+1)+L" sélectionnée.";}else if(event.pressed)dispatch({lab::SurfaceAction::StepToggle,stepTrack,event.index});}else if(event.pressed)play(event.index,event.value>0?event.value:127);else releasePad(event.index);}}break;
         case lab::SurfaceAction::StepToggle:if(event.index>=0&&event.index<lab::SurfacePads&&event.value>=0&&event.value<lab::SurfaceSteps){auto snapshot=engine.snapshot();if(snapshot.sequences[snapshot.sequence].mode==lab::PerformanceMode::Drum)selectPad(event.index);engine.toggle(event.index,event.value);markProjectDirty();}break;
@@ -445,7 +454,7 @@ public:
         const int clientY=std::clamp(designY*std::max(1,height)/DesignHeight,0,std::max(0,height-1));
         PostMessageW(window,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(clientX,clientY));
     }
-    static constexpr int InteractionSmokeSteps=19;
+    static constexpr int InteractionSmokeSteps=25;
     void smokeTestMidiAutomation(){
         using T=lab::MidiCommandTarget;
         const auto savedCommands=midiCommands;
@@ -502,6 +511,22 @@ public:
         case 16:smokeDoubleClick(400,141);break;       // load nested WAV
         case 17:{const auto file=std::filesystem::u8path(engine.snapshot().paths[selected]).filename().wstring();if(file!=L"Smoke.wav")smokeFailed=true;break;}
         case 18:smokeTestMidiAutomation();break;
+        case 19:smokeClick(184,153);break;             // Sampling
+        case 20:smokeClick(700,300);break;             // move the start marker
+        case 21:SendMessageW(window,WM_LBUTTONUP,0,0);break;
+        case 22:smokeClick(300,774);break;             // Keep region
+        case 23:{
+            const auto sample=engine.snapshot().paths[selected];
+            if(tab!=1||std::filesystem::u8path(sample).parent_path()!=library/L"Editions"||
+               !engine.canUndoSampleEdit(selected))smokeFailed=true;
+            smokeClick(1260,774);                      // Undo
+            break;
+        }
+        case 24:{
+            const auto sample=std::filesystem::u8path(engine.snapshot().paths[selected]);
+            if(sample.filename()!=L"Smoke.wav"||engine.canUndoSampleEdit(selected))smokeFailed=true;
+            break;
+        }
         default:break;
         }
     }
@@ -516,8 +541,14 @@ public:
     void paint(HDC dc){
         paintWindowBackground(dc);
         SetMapMode(dc,MM_ANISOTROPIC);SetWindowExtEx(dc,DesignWidth,DesignHeight,nullptr);SetViewportExtEx(dc,width,height,nullptr);
-        if(tab==1){button(dc,{1414,16,158,34},L"Retour KICK",true);const int editorDc=SaveDC(dc);SetWindowOrgEx(dc,-EditorOffsetX,0,nullptr);paintEditor(dc);RestoreDC(dc,editorDc);return;}
-        paintBackdrop(dc);if(paintSnapshotDirty||!engine.refreshRuntimeSnapshot(*paintSnapshot)){engine.snapshotInto(*paintSnapshot);paintSnapshotDirty=false;}const auto& s=*paintSnapshot;padGroup=s.group;
+        if(paintSnapshotDirty||!engine.refreshRuntimeSnapshot(*paintSnapshot)){
+            engine.snapshotInto(*paintSnapshot);
+            paintSnapshotDirty=false;
+        }
+        const auto& s=*paintSnapshot;
+        padGroup=s.group;
+        if(tab==1){button(dc,{1414,16,158,34},L"Retour KICK",true);const int editorDc=SaveDC(dc);SetWindowOrgEx(dc,-EditorOffsetX,0,nullptr);paintEditor(dc,s);RestoreDC(dc,editorDc);return;}
+        paintBackdrop(dc);
         paintSurface(dc,s);
         paintMaschineControls(dc,s);
         unsigned error=audio.error.load();
@@ -601,7 +632,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR command,int show){
         if(app.smoke)app.smokeDeadline=GetTickCount64()+2500;
         WNDCLASSW c{};c.style=CS_DBLCLKS;c.hInstance=instance;c.lpfnWndProc=procedure;c.lpszClassName=L"KickLabWindow";c.hCursor=LoadCursor(nullptr,IDC_ARROW);c.hIcon=LoadIcon(nullptr,IDI_APPLICATION);RegisterClassW(&c);
         RECT r{0,0,DesignWidth,DesignHeight};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND h=CreateWindowExW(0,c.lpszClassName,L"KICK Lab 0.24.4",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,&app);
+        HWND h=CreateWindowExW(0,c.lpszClassName,L"KICK Lab 0.25.0",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,&app);
         if(!h)throw std::runtime_error("Impossible de créer la fenêtre Windows.");ShowWindow(h,show);UpdateWindow(h);MSG m;BOOL result;while((result=GetMessageW(&m,nullptr,0,0))>0){TranslateMessage(&m);DispatchMessageW(&m);}return result<0?1:0;
     }catch(const std::exception& e){MessageBoxW(nullptr,wide(e.what()).c_str(),L"KICK Lab",MB_OK|MB_ICONERROR);return 1;}
 }

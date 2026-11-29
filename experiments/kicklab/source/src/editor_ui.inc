@@ -5,6 +5,34 @@ static constexpr int InsertKnobBase=10;
 static constexpr int EditorOffsetX=200;
 int editorDrag=0,editorDragStartY=0,selectedInsert=0,editorInsertPage=0;
 double editorDragStartRatio=0;
+static constexpr int SampleEditorActions=6;
+Box sampleEditorActionBox(int index)const{return {28+index*192,752,182,42};}
+void openSampleEditor(){
+    tab=1;
+    status=L"Couche principale : place les marqueurs sur la forme d'onde, puis choisis une action.";
+}
+void runSampleEditorAction(int index){
+    if(index==4){
+        engine.trigger(selected);
+        return;
+    }
+    constexpr lab::SampleEditAction actions[]={lab::SampleEditAction::KeepRegion,
+        lab::SampleEditAction::Reverse,lab::SampleEditAction::FadeIn,lab::SampleEditAction::FadeOut};
+    const auto previousCursor=SetCursor(LoadCursor(nullptr,IDC_WAIT));
+    std::string error;
+    const bool undo=index==5;
+    const bool success=undo?engine.undoSampleEdit(selected,error):
+        engine.editSample(selected,actions[index],(library/L"Editions").u8string(),error);
+    SetCursor(previousCursor);
+    if(success){
+        markProjectDirty();
+        paintSnapshotDirty=true;
+        status=undo?L"Édition annulée. Le sample précédent est de nouveau sur ce pad.":
+            L"WAV créé dans samples / Editions et chargé sur le pad "+padName(selected)+L".";
+    }else{
+        status=wide(error);
+    }
+}
 Box editorKnob(int id)const {
     if(id<=EditorFade)return {40+(id-1)*180,474,172,158};
     return {622+((id-InsertKnobBase)%3)*176,556,172,104};
@@ -61,6 +89,12 @@ bool editorWheel(int x,int y,int delta){
 void editorClick(int x,int y,bool right){
     x-=EditorOffsetX;
     for(int p=0;p<16;++p)if(Box{28+p*71,110,65,42}.contains(x,y)){selectPad(p);if(right)sampleMenu();else dispatch({lab::SurfaceAction::PadPress,p});return;}
+    for(int index=0;index<SampleEditorActions;++index){
+        if(sampleEditorActionBox(index).contains(x,y)){
+            if(!right)runSampleEditorAction(index);
+            return;
+        }
+    }
     auto edit=engine.snapshot().edits[selected];
     for(int slot=0;slot<lab::InsertSlots;++slot)if(insertSlotBox(slot).contains(x,y)){selectedInsert=slot;editorInsertPage=0;return;}
     if(insertEffectBox().contains(x,y)){insertMenu();editorInsertPage=0;return;}
@@ -85,8 +119,8 @@ void paintEditorKnob(HDC dc,int id,const std::wstring& name,const std::wstring& 
     constexpr double pi=3.14159265358979323846;double angle=(135.+270.*ratio)*pi/180.;int x2=cx+int(std::cos(angle)*(r-8)),y2=cy+int(std::sin(angle)*(r-8));HPEN mark=CreatePen(PS_SOLID,compact?3:4,accent);oldP=SelectObject(dc,mark);MoveToEx(dc,cx,cy,nullptr);LineTo(dc,x2,y2);SelectObject(dc,oldP);DeleteObject(mark);
     round(dc,{cx-3,cy-3,6,6},ink,ink);text(dc,{b.x,b.y+(compact?76:112),b.w,24},value,compact?11:13,accent,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
 }
-void paintEditor(HDC dc){
-    auto s=engine.snapshot();const auto& edit=s.edits[selected];
+void paintEditor(HDC dc,const lab::Snapshot& s){
+    const auto& edit=s.edits[selected];
     for(int p=0;p<16;++p)button(dc,{28+p*71,110,65,42},L"PAD "+padName(p),p==selected);
     round(dc,{28,174,1144,240},panel);text(dc,{48,184,810,30},L"PAD "+padName(selected)+L" / "+wide(s.names[selected]),20,padColor(selected),FW_SEMIBOLD);text(dc,{914,184,232,30},decimal(s.durations[selected],3)+L" s  ·  48 kHz",13,muted,FW_NORMAL,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
     const int a=52+int(edit.start*1096),b=52+int(edit.end*1096);fill(dc,{52,234,1096,132},RGB(17,22,30));fill(dc,{a,234,std::max(1,b-a),132},RGB(27,50,52));const auto& wave=s.waveforms[selected];
@@ -100,5 +134,17 @@ void paintEditor(HDC dc){
     int count=lab::insertParameterCount(selectedState.effect),pages=std::max(1,(count+2)/3);editorInsertPage=std::clamp(editorInsertPage,0,pages-1);button(dc,editorInsertPreviousBox(),L"<");button(dc,editorInsertNextBox(),L">");text(dc,{938,441,92,24},L"PAGE "+number(editorInsertPage+1)+L"/"+number(pages),9,muted,FW_NORMAL,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);int first=editorInsertPage*3;for(int parameter=first;parameter<std::min(count,first+3);++parameter)paintEditorKnob(dc,InsertKnobBase+parameter,wide(lab::insertParameterName(selectedState.effect,parameter)),insertValue(selectedState.effect,parameter,selectedState.parameters[parameter]),selectedState.parameters[parameter]);
     if(!count)text(dc,{630,572,512,55},L"Choisis une catégorie puis un effet pour ce slot.",13,muted,FW_NORMAL,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     button(dc,{28,690,200,42},L"Réinitialiser ce pad");button(dc,{244,690,180,42},L"Charger un WAV");button(dc,{440,690,200,42},L"Enregistrer projet");button(dc,{656,690,250,42},L"Ajouter à la bibliothèque");
-    text(dc,{28,751,1144,32},L"Sélectionner un slot, choisir son effet, puis régler ses paramètres. La chaîne suit l'ordre 1 → 4.",13,muted);
+    constexpr const wchar_t* actions[]={L"Garder la région",L"Inverser",L"Fondu entrant",
+                                        L"Fondu sortant",L"Jouer le pad",L"Annuler l’édition"};
+    const bool hasSample=s.layers[selected][0].loaded;
+    const bool canUndo=engine.canUndoSampleEdit(selected);
+    for(int index=0;index<SampleEditorActions;++index){
+        auto box=sampleEditorActionBox(index);
+        if(index==5?canUndo:hasSample)button(dc,box,actions[index]);
+        else{
+            round(dc,box,panel,line);
+            text(dc,box,actions[index],14,muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        }
+    }
+    text(dc,{28,807,1144,36},status,14,ink);
 }

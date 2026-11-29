@@ -4,7 +4,7 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
-La version 0.24.4 corrige l'activation accidentelle d'AUTO WRITE par des boutons MIDI en attente d'implémentation, accepte davantage de WAV et conserve le son et les réglages du pad si un chargement échoue. Browser et Pad Edit continuent de suivre le pad visible, avec les trois rôles MIDI simultanés de la 0.24.3.
+La version 0.25.0 ajoute l'édition de la région d'un sample depuis **Sampling**. La 0.24.4 a élargi la compatibilité WAV, protégé le pad en cas d'échec d'import et corrigé l'activation accidentelle d'AUTO WRITE par des boutons MIDI.
 
 La version 0.22.0 termine le lot d’édition **Step/Maschine** : les deux écrans affichent la piste, la mesure d’édition fixe, la tête de lecture et les 16 steps ; Bar 1–4, Follow, Track −/+, Copy/Paste/Duplicate/Clear Bar restent disponibles pendant Play. Les neuf emplacements vides deviennent 18 raccourcis contextuels pour Step, Pad/Kit, Pattern et Mixer. KICKMIDI 6 conserve le comportement Toggle/Gate, les Q-Links absolus travaillent par pas précis, et seule la page de pads active pilote KICK. Le Track Mixer distingue maintenant le gain du pad du niveau de piste et remet ses crêtes à zéro après un changement de gain.
 
@@ -34,6 +34,8 @@ Le kit chargé au démarrage se trouve dans `demo-kit`. La **Factory Sample Libr
 Windows 10/11 x64, sans installation. Aucun compilateur, Python ou JUCE n'est nécessaire pour lancer l'exécutable fourni. La fenêtre 16/9 reste redimensionnable. Si aucun son ne sort, choisir une sortie avec **SETTINGS → Sortie audio Windows**.
 
 ## Sample & FX
+
+Dans **Sampling**, place les marqueurs de la couche principale du pad. **Garder la région** crée un WAV qui contient la région sélectionnée, puis étend les marqueurs à tout ce nouveau fichier. **Inverser**, **Fondu entrant** et **Fondu sortant** agissent à l'intérieur des marqueurs. Les versions sont créées dans `samples/Editions` en WAV stéréo 48 kHz, flottant 32 bits. Le pad garde ses réglages de lecture, son mixage et ses effets. **Annuler l’édition** restaure le dernier WAV et ses marqueurs pour ce pad pendant la session. Un kit sauvegardé retient la version du WAV qui est alors assignée.
 
 La surface principale expose maintenant le slot d'effet sélectionné directement dans l'écran qui possède le focus. Les valeurs affichées viennent du véritable état du moteur : P1–P4 règlent l'écran A et P5–P8 l'écran B, par glissement vertical ou avec la molette. Un paramètre non disponible reste explicitement non assigné. Cliquer d'abord dans A ou B puis sur **Sample & FX** permet donc d'ouvrir deux slots différents, ou deux pages du même effet. Par exemple, TapeDelay2 peut afficher Time/Regen/Freq/Reso à gauche et Flutter/Dry-Wet à droite.
 

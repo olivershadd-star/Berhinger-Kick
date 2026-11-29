@@ -7,7 +7,11 @@
 #include <cmath>
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
+#include <cstdio>
 #include <cstring>
+#include <limits>
+#include <optional>
 #include <stdexcept>
 #include "AudIO.cpp"
 // DawInserts normally gets this shared empty value from DawEngine.cpp.  The
@@ -206,11 +210,29 @@ struct Engine::Impl {
         int velocityStart=1,velocityEnd=127;
         bool reverse=false;
     };
+    struct SampleRegion {
+        double start=0,end=1;
+    };
+    struct SampleUndo {
+        std::string path;
+        SampleRegion region;
+    };
+    struct SampleReplacement {
+        int program,pad,layer;
+        bool resetEdit=false;
+        std::optional<double> detectedBpm;
+        // An expected source identifies a waveform edit or undo. These
+        // preserve playback settings and restore/update the region explicitly.
+        std::string expectedSource;
+        SampleRegion region;
+        std::optional<SampleUndo> undo;
+    };
     struct BankPad {
         std::array<PadLayer,PadLayers> layers{};
         PadEdit edit;
         std::unique_ptr<PadEffects> effects;
         int activeLayer=0,cycleLayer=-1;
+        std::optional<SampleUndo> sampleUndo;
     };
     std::vector<float> pool;
     std::unique_ptr<AudIO::Design> graph;
@@ -312,6 +334,8 @@ struct Engine::Impl {
         state.mixPeak=state.preLimiterPeak=state.peak=state.limiterReductionDb=0;
         mixMeterHold=preMeterHold=outMeterHold=0;
     }
+    bool installSample(SampleReplacement target,const std::string& path,
+                       std::unique_ptr<AudioFile<float>> file,std::string& error);
     ~Impl(){graph->teardown();buffer.reset();graph.reset();}
 };
 Engine::Engine():impl(std::make_unique<Impl>()) {} Engine::~Engine()=default;
@@ -333,66 +357,95 @@ bool Engine::loadLayerImpl(int pad,int layer,const std::string& path,std::string
             projectTempo=impl->state.tempo;
         }
         auto file=decode(path);
-        std::vector<float> waveform(320,0);
-        const auto& samples=file->samples[0];
-        for(size_t i=0;i<samples.size();++i){
-            const size_t point=std::min<size_t>(319,i*320/samples.size());
-            waveform[point]=std::max(waveform[point],std::abs(samples[i]));
-        }
-        auto layerName=std::filesystem::u8path(path).stem().u8string();
-        auto layerPath=path;
-        auto primaryName=layer==0?layerName:std::string{};
-        auto primaryPath=layer==0?path:std::string{};
-        auto primaryWaveform=layer==0?waveform:std::vector<float>{};
-        const double duration=double(samples.size())/Rate;
+        Impl::SampleReplacement target{program,pad,layer};
+        target.resetEdit=resetEdit;
         double sourceBpm=0;
-        const bool loopSync=layer==0&&detectLoopAndBpm(path,duration,projectTempo,sourceBpm);
-        // Prepare the new chain before locking or publishing any pad change.
-        auto replacementEffects=resetEdit?std::make_unique<PadEffects>(PadEdit{}):nullptr;
-        std::unique_ptr<AudioFile<float>> retired;
-        {
-            std::scoped_lock lock(impl->mutex,impl->metadataMutex,impl->audioMutex);
-            auto& state=impl->state;
-            if(state.program!=program){
-                error="Le Program actif a changé pendant le chargement.";
-                return false;
-            }
-            auto& bank=impl->banks[program][pad];
-            auto& destination=bank.layers[layer];
-            auto& player=*impl->players[pad];
-            const bool wasLoaded=destination.loaded;
-            destination.name=std::move(layerName);
-            destination.path=std::move(layerPath);
-            destination.waveform=std::move(waveform);
-            destination.duration=duration;
-            destination.loaded=true;
-            if(layer==bank.activeLayer){
-                retired=player.replaceFile(std::move(file));
-                impl->loaded[pad]=true;
-            }else{
-                destination.file=std::move(file);
-            }
-            if(!wasLoaded){std::array<int,PadLayers> valid{};int count=0;for(int i=0;i<PadLayers;++i)if(bank.layers[i].loaded)valid[count++]=i;for(int i=0;i<count;++i){bank.layers[valid[i]].velocityStart=1+i*127/count;bank.layers[valid[i]].velocityEnd=(i+1)*127/count;}}
-            if(layer==0){
-                auto edit=resetEdit?PadEdit{}:bank.edit;
-                edit.color=bank.edit.color;
-                edit.loopSync=loopSync;
-                if(loopSync)edit.sourceBpm=sourceBpm;
-                bank.edit=state.edits[pad]=player.edit=edit;
-                state.names[pad]=std::move(primaryName);
-                state.paths[pad]=std::move(primaryPath);
-                state.waveforms[pad]=std::move(primaryWaveform);
-                state.durations[pad]=duration;
-            }
-            if(replacementEffects){
-                player.effects.swap(replacementEffects);
-                for(auto& slot:impl->appliedEffectAutomation[pad])slot.fill(-2);
-                impl->clearPadMeters(pad);
-            }
-            state.active[pad]=false;state.progress[pad]=0;
-        }return true;
+        if(layer==0&&detectLoopAndBpm(path,double(file->samples[0].size())/Rate,projectTempo,sourceBpm))
+            target.detectedBpm=sourceBpm;
+        return impl->installSample(std::move(target),path,std::move(file),error);
     }catch(const std::exception& exception){error=exception.what();return false;}
 }
+bool Engine::Impl::installSample(SampleReplacement target,const std::string& path,
+                                 std::unique_ptr<AudioFile<float>> file,std::string& error){
+    const int program=target.program,pad=target.pad,layer=target.layer;
+    std::vector<float> waveform(320,0);
+    const auto& samples=file->samples[0];
+    for(size_t i=0;i<samples.size();++i){
+        const size_t point=std::min<size_t>(319,i*320/samples.size());
+        waveform[point]=std::max(waveform[point],std::abs(samples[i]));
+    }
+    auto layerName=std::filesystem::u8path(path).stem().u8string();
+    auto layerPath=path;
+    auto primaryName=layer==0?layerName:std::string{};
+    auto primaryPath=layer==0?path:std::string{};
+    auto primaryWaveform=layer==0?waveform:std::vector<float>{};
+    const double duration=double(samples.size())/Rate;
+    // Prepare the new chain before locking or publishing any pad change.
+    auto replacementEffects=target.resetEdit?std::make_unique<PadEffects>(PadEdit{}):nullptr;
+    std::unique_ptr<AudioFile<float>> retired;
+    {
+        std::scoped_lock lock(mutex,metadataMutex,audioMutex);
+        if(state.program!=program){
+            error="Le Program actif a changé pendant le chargement.";
+            return false;
+        }
+        auto& bank=banks[program][pad];
+        auto& destination=bank.layers[layer];
+        if(!target.expectedSource.empty()&&destination.path!=target.expectedSource){
+            error="Le sample du pad a changé pendant l'édition.";
+            return false;
+        }
+        auto& player=*players[pad];
+        const bool wasLoaded=destination.loaded;
+        destination.name=std::move(layerName);
+        destination.path=std::move(layerPath);
+        destination.waveform=std::move(waveform);
+        destination.duration=duration;
+        destination.loaded=true;
+        if(layer==bank.activeLayer){
+            retired=player.replaceFile(std::move(file));
+            loaded[pad]=true;
+        }else{
+            retired=std::move(destination.file);
+            destination.file=std::move(file);
+        }
+        if(!wasLoaded){
+            std::array<int,PadLayers> valid{};
+            int count=0;
+            for(int i=0;i<PadLayers;++i)if(bank.layers[i].loaded)valid[count++]=i;
+            for(int i=0;i<count;++i){
+                bank.layers[valid[i]].velocityStart=1+i*127/count;
+                bank.layers[valid[i]].velocityEnd=(i+1)*127/count;
+            }
+        }
+        if(layer==0){
+            auto edit=target.resetEdit?PadEdit{}:bank.edit;
+            edit.color=bank.edit.color;
+            if(target.expectedSource.empty()){
+                edit.loopSync=target.detectedBpm.has_value();
+                if(target.detectedBpm)edit.sourceBpm=*target.detectedBpm;
+            }else{
+                edit.start=target.region.start;
+                edit.end=target.region.end;
+            }
+            bank.sampleUndo=std::move(target.undo);
+            bank.edit=state.edits[pad]=player.edit=edit;
+            state.names[pad]=std::move(primaryName);
+            state.paths[pad]=std::move(primaryPath);
+            state.waveforms[pad]=std::move(primaryWaveform);
+            state.durations[pad]=duration;
+        }
+        if(replacementEffects){
+            player.effects.swap(replacementEffects);
+            for(auto& slot:appliedEffectAutomation[pad])slot.fill(-2);
+            clearPadMeters(pad);
+        }
+        state.active[pad]=false;
+        state.progress[pad]=0;
+    }
+    return true;
+}
+#include "sample_edit.inc"
 bool Engine::preview(const std::string& path,std::string& error){
     try{
         auto file=decode(path);std::unique_ptr<AudioFile<float>> retired;
