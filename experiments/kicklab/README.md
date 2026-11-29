@@ -4,6 +4,8 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
+La version 0.27.0 ajoute jusqu’à huit voix par pad mélodique. **Keyboard** et le clavier MIDI permettent de jouer plusieurs notes ensemble. **Chords** joue des triades. Chaque note d’un accord se règle dans **List Edit**.
+
 La version 0.26.0 enregistre la durée des notes jouées en **Keyboard** ou sur un clavier MIDI. La 0.25.0 ajoute l'édition de la région d'un sample depuis **Sampling**.
 
 La version 0.22.0 termine le lot d’édition **Step/Maschine** : les deux écrans affichent la piste, la mesure d’édition fixe, la tête de lecture et les 16 steps ; Bar 1–4, Follow, Track −/+, Copy/Paste/Duplicate/Clear Bar restent disponibles pendant Play. Les neuf emplacements vides deviennent 18 raccourcis contextuels pour Step, Pad/Kit, Pattern et Mixer. KICKMIDI 6 conserve le comportement Toggle/Gate, les Q-Links absolus travaillent par pas précis, et seule la page de pads active pilote KICK. Le Track Mixer distingue maintenant le gain du pad du niveau de piste et remet ses crêtes à zéro après un changement de gain.
@@ -17,7 +19,7 @@ La version 0.22.0 termine le lot d’édition **Step/Maschine** : les deux écra
 1. Extraire entièrement le ZIP dans un dossier accessible en écriture.
 2. Ouvrir **KickLab.exe**, en gardant le dossier **demo-kit** à côté. Les dossiers externes **samples** et **kits/User** sont créés automatiquement.
 3. Les boutons **A–H** sélectionnent huit patterns indépendants. Au premier lancement, chacun référence son Drum Program A–H ; A contient le kit de démonstration et B–H commencent vides. Un clic droit sur un pad charge un WAV dans le Program du pattern actif.
-4. **PAD MODE** joue les seize samples. Le dernier pad joué devient automatiquement la piste lorsque l'on passe sur **STEP**. Les touches Soft de l’écran A choisissent Bar 1–4 ; celles de B choisissent la piste, Events ou Follow. Les 18 raccourcis à droite proposent aussi Copy/Paste/Duplicate/Clear Bar. **KEYBOARD** répartit le sample sélectionné sur seize hauteurs. **CHORDS** produit des triades majeures ou mineures arpégées ; **NOTE REPEAT / Arp** active et coupe la répétition, et **FOLLOW / Grid** choisit 1/4, 1/8 ou 1/16. `Select + pad` ou `Shift + pad` choisit explicitement une piste Step.
+4. **PAD MODE** joue les seize samples. Le dernier pad joué devient automatiquement la piste lorsque l'on passe sur **STEP**. Les touches Soft de l’écran A choisissent Bar 1–4 ; celles de B choisissent la piste, Events ou Follow. Les 18 raccourcis à droite proposent aussi Copy/Paste/Duplicate/Clear Bar. **KEYBOARD** répartit le sample sélectionné sur seize hauteurs. **CHORDS** joue des triades majeures ou mineures. **NOTE REPEAT / Arp** active et coupe l’arpège en mode mélodique, et **FOLLOW / Grid** choisit 1/4, 1/8 ou 1/16. `Select + pad` ou `Shift + pad` choisit explicitement une piste Step.
 5. **PLUG-IN / Instance** ouvre le **Program Manager** : seize Programs sur les deux écrans, assignables au pattern courant. **PERFORM / FX** affiche les inserts. Choisir un slot et régler ses paramètres avec P1–P4 ou P5–P8. Les flèches `<` et `>` changent de page.
 6. **SAMPLING** ouvre l'éditeur détaillé. **PITCH / PAD EDIT** ouvre cinq pages : Sample, ADSR, Loop Sync, Drum et Layers. Sur Layers, P1 choisit L1–L4, P2/P3 règlent la plage de vélocité, P4 active Reverse ; un clic droit sur la barre d'écoute charge le WAV de cette couche. **BROWSER** parcourt toute l'arborescence du dossier `samples`.
 7. Armer **REC**, lancer **PLAY**, puis jouer les pads. **FOLLOW / Grid** choisit la correction à l'enregistrement : 1/4, 1/8 ou 1/16. **4 Sequences** sélectionne une séquence ; **8 Songs** construit l'arrangement.
@@ -84,6 +86,7 @@ L'import direct d'un WAV valide remet les réglages du pad à zéro et conserve 
 
 - Chaque projet contient seize séquences de une à quatre mesures, en doubles croches. L'écran **Sequences** choisit la séquence, la mesure visible et la longueur.
 - Chaque séquence conserve ses pistes de batterie et une piste mélodique. **PAD MODE** choisit une piste de sample, **KEYBOARD** travaille les hauteurs et **STEP** affiche les seize pas sur les pads.
+- En **SÉQ**, plusieurs hauteurs peuvent partager la même colonne. En **Step**, choisis la hauteur à éditer avec Select + pad. **List Edit** affiche une ligne par note avec sa vélocité, sa durée, sa probabilité et son ratchet. En lecture **Note On**, la durée règle quand l’enveloppe relâche la note.
 - **REC** arme l'enregistrement. Une fois PLAY actif, chaque pad joué est écrit sur la séquence courante. FOLLOW / Grid alterne entre 1/4, 1/8 et 1/16 ; l'enregistrement rythmique et mélodique utilise exactement la même grille que Step. STOP coupe le transport et désarme REC.
 - **EVENTS** ouvre les propriétés du step sélectionné. Les seize pads choisissent le step sans le supprimer ; gauche/droite ou la rotation 4D avancent et reculent. **P1 Velocity** règle 1–127, **P2 Probability** 0–100 %, **P3 Ratchet** ×1–×8 et **P4 Length** 1–16 steps. Enter bascule l'événement. Les valeurs s'appliquent aussi aux notes Keyboard, et REC capture la vélocité MIDI réelle.
 - **List Edit** reprend la table de notes du firmware KICK : événements triés par Time, Pad/Note, Length, Velocity, Probability et Ratchet. Un événement peut être déplacé vers un autre step ou un autre pad/note en conservant ses données. Une destination déjà occupée est protégée. Le menu 5 et Shift + EVENTS ouvrent cette vue sans modifier le mode de lecture du pattern.
@@ -138,7 +141,7 @@ Les corrections de 0.1.1 et 0.1.2 sont conservées : ordre des buffers, attente 
 
 Sortie fixe : PCM stéréo 16 bits à 48 kHz via WinMM, quatre buffers de 1 024 trames (environ 85 ms de réserve, plus le pilote). Pas d'ASIO ni de VST3 pour l'instant. Le séquenceur est quantifié au bloc de 256 trames (environ 5,33 ms), sans dérive cumulative du compteur. Le Master affiche `DSP`, la part de ce budget consommée, et `RETARDS`, le nombre de blocs ayant dépassé leur délai.
 
-Le premier Keygroup et son enregistrement sont monophoniques : une nouvelle note remplace la précédente et les accords/progressions du Pad Perform KICK ne sont pas encore portés. Velocity, Probability, Ratchet et Length sont portés, mais les automations Track Mute et l'édition polyphonique avancée restent à faire. Les `.kickkit` ne contiennent volontairement aucun média ; pas encore de synthétiseurs KICK ni de banque complète d'effets.
+Les projets polyphoniques sont sauvegardés en **KICKLAB 17**. Les projets à une hauteur par pas gardent le format 16. La version 0.27.0 ouvre les anciens projets et kits. Les progressions du Pad Perform KICK, l’automation Track Mute, les synthétiseurs et le reste du catalogue d’effets sont encore à porter.
 
 ## Développer
 

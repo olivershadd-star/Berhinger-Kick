@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
 #include <array>
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -97,6 +98,11 @@ struct StepEvent {
     int ratchet=1;
     int length=1;
 };
+inline constexpr int MelodyPolyphony=8;
+struct HarmonyNote {
+    int step=0,note=0;
+    StepEvent event;
+};
 struct LiveMelodyNote {
     uint64_t id=0;
     int pad=-1,sequence=-1,step=-1;
@@ -134,12 +140,56 @@ struct SequenceData {
     std::array<int,MaxSequenceSteps> melody{};
     std::array<std::array<StepEvent,MaxSequenceSteps>,Pads> drumEvents{};
     std::array<StepEvent,MaxSequenceSteps> melodyEvents{};
+    // Additional notes share the existing melody lane, sorted by step.
+    std::vector<HarmonyNote> harmony;
     std::array<TrackData,Pads> tracks{};
     std::array<TrackAutomation,Pads> trackAutomation{};
     std::array<EffectAutomationLane,MaxEffectAutomationLanes> effectAutomation{};
     SequenceData(){
         melody.fill(-1);
         for(int track=0;track<Pads;++track){tracks[track].name="Track "+std::to_string(track+1);tracks[track].sourcePad=track;}
+    }
+    auto harmonyAt(int step){
+        return std::lower_bound(harmony.begin(),harmony.end(),step,
+            [](const HarmonyNote& note,int target){return note.step<target;});
+    }
+    auto harmonyAt(int step)const{
+        return std::lower_bound(harmony.begin(),harmony.end(),step,
+            [](const HarmonyNote& note,int target){return note.step<target;});
+    }
+    template<class Visit> void forMelodyNotes(int step,Visit visit)const{
+        if(melody[step]>=0)visit(melody[step],melodyEvents[step]);
+        for(auto it=harmonyAt(step);it!=harmony.end()&&it->step==step;++it)visit(it->note,it->event);
+    }
+    template<class Sequence> static auto findMelodyEvent(Sequence& sequence,int step,int note)
+        -> decltype(&sequence.melodyEvents[step]){
+        if(sequence.melody[step]>=0&&(note<0||sequence.melody[step]==note))return &sequence.melodyEvents[step];
+        for(auto it=sequence.harmonyAt(step);it!=sequence.harmony.end()&&it->step==step;++it)
+            if(it->note==note)return &it->event;
+        return nullptr;
+    }
+    StepEvent* melodyEvent(int step,int note) {return findMelodyEvent(*this,step,note);}
+    const StepEvent* melodyEvent(int step,int note)const{return findMelodyEvent(*this,step,note);}
+    bool putMelodyNote(int step,int note,StepEvent event){
+        if(auto* existing=melodyEvent(step,note)){*existing=event;return true;}
+        if(melody[step]<0){melody[step]=note;melodyEvents[step]=event;return true;}
+        const auto next=harmonyAt(step+1);
+        if(next-harmonyAt(step)>=MelodyPolyphony-1)return false;
+        harmony.insert(next,{step,note,event});
+        return true;
+    }
+    bool removeMelodyNote(int step,int note){
+        auto it=harmonyAt(step);
+        if(melody[step]>=0&&(note<0||melody[step]==note)){
+            if(it!=harmony.end()&&it->step==step){
+                melody[step]=it->note;melodyEvents[step]=it->event;harmony.erase(it);
+            }else{melody[step]=-1;melodyEvents[step]={};}
+            return true;
+        }
+        for(;it!=harmony.end()&&it->step==step;++it){
+            if(it->note==note){harmony.erase(it);return true;}
+        }
+        return false;
     }
 };
 struct SongStep {
@@ -203,10 +253,10 @@ public:
     void setInsertsBypass(int pad,bool bypass);
     void setInsertParameter(int pad,int slot,int parameter,double value);
     void toggle(int pad,int step);
-    void setStepEvent(int track,int absoluteStep,const StepEvent& event,bool melodic=false);
+    void setStepEvent(int track,int absoluteStep,const StepEvent& event,bool melodic=false,int note=-1);
     bool insertStepEvent(int trackOrNote,int absoluteStep,bool melodic=false);
-    bool moveStepEvent(int sourceTrack,int sourceStep,int destinationTrackOrNote,int destinationStep,bool melodic=false);
-    bool deleteStepEvent(int track,int absoluteStep,bool melodic=false);
+    bool moveStepEvent(int sourceTrack,int sourceStep,int destinationTrackOrNote,int destinationStep,bool melodic=false,int sourceNote=-1);
+    bool deleteStepEvent(int track,int absoluteStep,bool melodic=false,int note=-1);
     void clearPattern(); void demoPattern();
     void resetProject();
     void selectSequence(int sequence);
@@ -252,6 +302,8 @@ public:
     // note < 0 records a drum hit on pad; otherwise it records the MIDI note.
     bool recordHit(int pad,int note,int quantizeDivision,int velocity=127);
     LiveMelodyNote pressMelody(int pad,int note,int rootNote,int velocity,int quantizeDivision,bool record);
+    std::array<LiveMelodyNote,3> pressMelodyNotes(int pad,const std::array<int,3>& notes,int rootNote,
+                                                int velocity,int quantizeDivision,bool record);
     bool releaseMelody(LiveMelodyNote note);
     void finishMelodyRecording();
     void addSongStep(int sequence,int repeats);

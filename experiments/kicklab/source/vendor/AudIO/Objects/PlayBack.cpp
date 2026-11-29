@@ -9,6 +9,7 @@ namespace AudIO
 
     void AudioPlayback::load( const std::string& File )
     {
+        borrowedFile = nullptr;
         maxSamples = 0;
         readIndex  = 0;
         m_file     = std::make_unique<AudioFile<float>>();
@@ -37,7 +38,13 @@ namespace AudIO
     void AudioPlayback::process( AudIO::Buffer<float>& buffer )
     {
         buffer.clearOutputs();
-        if(!m_playing || !m_file || maxSamples<=0) return;
+        renderSamples(buffer.getOutputs(),buffer.getNumOutputChannels());
+    }
+
+    void AudioPlayback::renderSamples(float* const* outputs,uint32_t channels)
+    {
+        const auto* source = file();
+        if(!m_playing || !source || maxSamples<=0) return;
         const int begin=std::min(maxSamples-1,int(sliceStart*maxSamples));
         const int end=std::clamp(int(std::ceil(sliceEnd*maxSamples)),begin+1,maxSamples);
         const double fade=std::min(fadeFrames,(end-begin)/pitchRatio*.5);
@@ -50,9 +57,9 @@ namespace AudIO
             double envelope=1;
             if(fade>0){envelope=std::clamp(std::min((readIndex-begin)/pitchRatio,(end-1-readIndex)/pitchRatio)/fade,0.0,1.0);}
             if(!m_mute.load() && !m_bypass.load()){
-                for(uint32_t ch=0;ch<buffer.getNumOutputChannels();++ch){
-                    auto out=buffer.getOutputBuffer(ch);if(!out)continue;
-                    const auto& data=m_file->samples[std::min<int>(ch,m_file->getNumChannels()-1)];
+                for(uint32_t ch=0;ch<channels;++ch){
+                    auto out=outputs[ch];if(!out)continue;
+                    const auto& data=source->samples[std::min<int>(ch,source->getNumChannels()-1)];
                     out[sample]=float((data[a]*(1-f)+data[b]*f)*envelope*vp.getGain(ch));
                 }
             }
@@ -63,6 +70,7 @@ namespace AudIO
     void AudioPlayback::reset()
     {
         m_file.reset();
+        borrowedFile = nullptr;
         readIndex = 0;
     }
 

@@ -220,11 +220,11 @@ struct PadEffects : public AudIO::DawInserts {
     void render(AudIO::Buffer<float>& buffer){process(buffer);}
 };
 
-class PadPlayback : public AudIO::AudioPlayback {
+class SampleVoice : public AudIO::AudioPlayback {
 public:
     lab::PadEdit edit;
     double projectTempo=120;
-    std::unique_ptr<PadEffects> effects=std::make_unique<PadEffects>(edit);
+    double velocityGain=1.;
     void trigger(double transpose=0,double velocity=1.,bool reverse=false){
         const double tempoRatio=edit.loopSync?projectTempo/std::clamp(edit.sourceBpm,40.,240.):1.;
         setSlice(edit.start,edit.end,std::pow(2.,(edit.semitones+transpose)/12.)*tempoRatio,edit.fadeMs);
@@ -232,39 +232,27 @@ public:
         // Pads are one-shots. Looping must only ever be enabled by a future,
         // explicit KICK loop mode, never by importing or auditioning a WAV.
         setLooping(false);
-        play(true);tail=effects->tailBlocks();
+        play(true);
         envelope=edit.attack<=0?1.:0.;
         envelopeStage=edit.attack<=0?(edit.decay<=0?EnvelopeStage::Sustain:EnvelopeStage::Decay):EnvelopeStage::Attack;
     }
     void release(){
         if(envelopeStage==EnvelopeStage::Idle||envelopeStage==EnvelopeStage::Release)return;
-        if(edit.release<=0){envelope=0;envelopeStage=EnvelopeStage::Idle;AudIO::AudioPlayback::stop();tail=effects->tailBlocks();return;}
+        if(edit.release<=0){SampleVoice::stop();return;}
         releaseStep=envelope/(std::max(.0001,edit.release*edit.release*4.)*lab::Rate);envelopeStage=EnvelopeStage::Release;
     }
-    void stop(){AudIO::AudioPlayback::stop();tail=0;envelope=0;envelopeStage=EnvelopeStage::Idle;}
-    void resetMix(){gain=edit.gain;tail=0;envelope=0;envelopeStage=EnvelopeStage::Idle;}
-    void setTrackMix(double levelValue,double panValue){trackLevel=std::clamp(levelValue,0.,1.);trackPan=std::clamp(panValue,-1.,1.);}
-    float outputPeak()const{return meterPeak;}
-protected:
-    void process(AudIO::Buffer<float>& buffer)override {
-        AudIO::AudioPlayback::process(buffer);
+    void stop()override{AudIO::AudioPlayback::stop();envelope=0;envelopeStage=EnvelopeStage::Idle;}
+    bool renderDry(float* const* out){
+        for(int c=0;c<2;++c)std::fill_n(out[c],lab::Block,0.f);
+        renderSamples(out,2);
         const bool envelopeWasRunning=envelopeStage!=EnvelopeStage::Idle;
-        float* out[2]={buffer.getOutputBuffer(0),buffer.getOutputBuffer(1)};
         for(int n=0;n<lab::Block;++n){
             advanceEnvelope();
             for(int c=0;c<2;++c)out[c][n]=float(out[c][n]*envelope);
         }
         const bool sounded=isPlaying()||envelopeWasRunning;
-        if(!isPlaying()&&envelopeStage!=EnvelopeStage::Release){envelope=0;envelopeStage=EnvelopeStage::Idle;}
-        if(sounded)tail=effects->tailBlocks();else if(tail>0)--tail;
-        if(tail>0)effects->render(buffer);
-        const double left=trackLevel*(trackPan>0?1.-trackPan:1.);
-        const double right=trackLevel*(trackPan<0?1.+trackPan:1.);
-        meterPeak=0;
-        for(int n=0;n<lab::Block;++n){gain+=(edit.gain-gain)*.004;
-            out[0][n]=(tail>0||sounded)?float(out[0][n]*gain*velocityGain*left):0.f;
-            out[1][n]=(tail>0||sounded)?float(out[1][n]*gain*velocityGain*right):0.f;
-            meterPeak=std::max(meterPeak,std::max(std::abs(out[0][n]),std::abs(out[1][n])));}
+        if(!isPlaying()){envelope=0;envelopeStage=EnvelopeStage::Idle;}
+        return sounded;
     }
 private:
     enum class EnvelopeStage { Idle,Attack,Decay,Sustain,Release };
@@ -279,10 +267,136 @@ private:
         }else if(envelopeStage==EnvelopeStage::Sustain)envelope=std::clamp(edit.sustain,0.,1.);
         else if(envelopeStage==EnvelopeStage::Release){envelope-=releaseStep;if(envelope<=0){envelope=0;envelopeStage=EnvelopeStage::Idle;AudIO::AudioPlayback::stop();}}
     }
-    double gain=1;
-    double trackLevel=1,trackPan=0,velocityGain=1;
     double envelope=0,releaseStep=0;
-    float meterPeak=0;
     EnvelopeStage envelopeStage=EnvelopeStage::Idle;
+};
+
+class PadPlayback : public SampleVoice {
+    struct MelodyVoice : SampleVoice {
+        const AudioFile<float>* source=nullptr;
+        uint64_t token=0, age=0;
+        int pitch=0, gate=0, ratchets=0;
+        double velocity=1., interval=0., untilRatchet=0.;
+        bool reverse=false, waiting=false, rendered=false, releasePending=false;
+        void prepare(){AudioPlayback::prepareToPlay(lab::Rate,lab::Block);}
+        void start(){
+            waiting=false;
+            borrowFile(source);
+            trigger(pitch,velocity,reverse);
+        }
+        void clear(){
+            stop();borrowFile(nullptr);source=nullptr;token=0;
+            gate=ratchets=0;waiting=rendered=releasePending=false;
+        }
+    };
+public:
+    std::unique_ptr<PadEffects> effects=std::make_unique<PadEffects>(edit);
+    void trigger(double transpose=0,double velocity=1.,bool reverse=false){
+        SampleVoice::trigger(transpose,velocity,reverse);
+        tail=effects->tailBlocks();
+    }
+    void release(){
+        SampleVoice::release();
+        if(edit.release<=0)tail=effects->tailBlocks();
+    }
+    void stopMelody(){for(auto& voice:voices)voice.clear();}
+    void stop()override{SampleVoice::stop();stopMelody();tail=0;melodyTail=false;}
+    void resetMix(){stop();gain=edit.gain;}
+    void setTrackMix(double level,double pan){trackLevel=std::clamp(level,0.,1.);trackPan=std::clamp(pan,-1.,1.);}
+    float outputPeak()const{return meterPeak;}
+    bool isPlaying()const {
+        return SampleVoice::isPlaying()||std::any_of(voices.begin(),voices.end(),[](const auto& voice){return voice.isPlaying();});
+    }
+    double progress()const {
+        if(SampleVoice::isPlaying())return SampleVoice::progress();
+        for(const auto& voice:voices)if(voice.isPlaying())return voice.progress();
+        return SampleVoice::progress();
+    }
+    void triggerMelody(const AudioFile<float>* source,int pitch,double velocity,bool reverse,
+                       uint64_t token,const lab::StepEvent& event,double interval){
+        auto voice=std::find_if(voices.begin(),voices.end(),[&](const auto& candidate){
+            return candidate.source&&!token&&!candidate.token&&candidate.pitch==pitch;
+        });
+        if(voice==voices.end())voice=std::find_if(voices.begin(),voices.end(),[](const auto& candidate){return !candidate.source;});
+        if(voice==voices.end())voice=std::min_element(voices.begin(),voices.end(),[](const auto& a,const auto& b){return a.age<b.age;});
+        voice->clear();voice->source=source;voice->token=token;voice->age=++voiceAge;
+        voice->edit=edit;voice->projectTempo=projectTempo;voice->pitch=pitch;
+        voice->velocity=velocity;voice->reverse=reverse;
+        voice->gate=token?0:event.length;voice->ratchets=token?0:event.ratchet-1;
+        voice->interval=voice->untilRatchet=interval;
+        voice->waiting=token&&edit.samplePlay==lab::SamplePlayType::NoteOff;
+        if(!voice->waiting)voice->start();
+    }
+    void releaseMelody(uint64_t token){
+        for(auto& voice:voices){
+            if(voice.token!=token)continue;
+            voice.token=0;
+            if(voice.waiting)voice.start();
+            else if(voice.edit.samplePlay==lab::SamplePlayType::NoteOn){
+                if(voice.rendered)voice.release();
+                else voice.releasePending=true;
+            }
+            return;
+        }
+    }
+    void advanceMelodyGates(){
+        for(auto& voice:voices)if(voice.gate>0&&--voice.gate==0&&voice.edit.samplePlay==lab::SamplePlayType::NoteOn)voice.release();
+    }
+protected:
+    void prepareToPlay(uint32_t rate,uint32_t block)override{
+        SampleVoice::prepareToPlay(rate,block);
+        for(auto& voice:voices)voice.prepare();
+    }
+    void process(AudIO::Buffer<float>& buffer)override {
+        float* out[2]={buffer.getOutputBuffer(0),buffer.getOutputBuffer(1)};
+        bool sounded=renderDry(out);
+        const bool drumSounded=sounded;
+        float* scratchChannels[2]={scratch[0].data(),scratch[1].data()};
+        bool mixedMelody=false;
+        for(auto& voice:voices){
+            if(!voice.source||voice.waiting)continue;
+            if(voice.rendered&&voice.ratchets>0){
+                voice.untilRatchet-=lab::Block;
+                while(voice.ratchets>0&&voice.untilRatchet<=0){
+                    voice.start();--voice.ratchets;voice.untilRatchet+=voice.interval;
+                }
+            }
+            if(voice.renderDry(scratchChannels)){
+                if(!mixedMelody){
+                    buffer.applyGain(float(velocityGain));
+                    mixedMelody=true;
+                }
+                for(int c=0;c<2;++c){
+                    const float* dry=scratchChannels[c];
+                    for(int n=0;n<lab::Block;++n)out[c][n]+=float(dry[n]*voice.velocityGain);
+                }
+                sounded=true;
+            }
+            voice.rendered=true;
+            if(voice.releasePending){voice.release();voice.releasePending=false;}
+            if(!voice.isPlaying()&&!voice.ratchets)voice.clear();
+        }
+        if(mixedMelody)melodyTail=true;
+        else if(drumSounded)melodyTail=false;
+        if(sounded)tail=effects->tailBlocks();else if(tail>0)--tail;
+        if(tail>0)effects->render(buffer);
+        const double left=trackLevel*(trackPan>0?1.-trackPan:1.);
+        const double right=trackLevel*(trackPan<0?1.+trackPan:1.);
+        const double velocity=melodyTail?1.:velocityGain;
+        meterPeak=0;
+        for(int n=0;n<lab::Block;++n){
+            gain+=(edit.gain-gain)*.004;
+            out[0][n]=(tail>0||sounded)?float(out[0][n]*gain*velocity*left):0.f;
+            out[1][n]=(tail>0||sounded)?float(out[1][n]*gain*velocity*right):0.f;
+            meterPeak=std::max(meterPeak,std::max(std::abs(out[0][n]),std::abs(out[1][n])));
+        }
+    }
+private:
+    std::array<MelodyVoice,lab::MelodyPolyphony> voices;
+    std::array<std::array<float,lab::Block>,2> scratch;
+    uint64_t voiceAge=0;
+    double gain=1.,trackLevel=1.,trackPan=0.;
+    float meterPeak=0;
     int tail=0;
+    bool melodyTail=false;
 };

@@ -6,7 +6,7 @@ on:
       version:
         description: Version to build and publish
         required: true
-        default: 0.26.0
+        default: 0.27.0
 
 permissions:
   contents: write
@@ -62,6 +62,11 @@ jobs:
             This preview rebuilds the Windows surface around the Maschine+ layout
             while retaining the stable AudIO engine, dual KICK screens, Pad
             Edit, ADSR, four insert slots and 31 Airwindows effects.
+
+            Version 0.27.0 plays and records up to eight voices per melodic pad.
+            Chords plays simultaneous triads and Note Repeat enables arpeggios.
+            SEQ and List Edit edit each note separately. Polyphonic projects use
+            KICKLAB 17 and previous projects remain readable.
 
             Version 0.26.0 records melodic length when a pad, computer key or
             MIDI key is released. The onset uses the existing grid and Events

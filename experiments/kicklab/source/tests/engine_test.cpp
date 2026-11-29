@@ -256,7 +256,7 @@ void testMelodicRecording(const std::filesystem::path& dir){
     engine.setPlaying(true);
     render(1);
     const auto replaced=engine.pressMelody(0,60,60,100,16,true);
-    const auto replacement=engine.pressMelody(0,62,60,80,16,true);
+    const auto replacement=engine.pressMelody(0,60,60,80,16,true);
     render(48);
     check(!engine.releaseMelody(replaced)&&engine.snapshot().active[0],
           "a stale note-off cut or changed the newer note at the same step");
@@ -284,6 +284,84 @@ void testMelodicRecording(const std::filesystem::path& dir){
     render(1);
     check(std::any_of(block,block+Block*2,[](float value){return std::abs(value)>1e-5f;}),
           "a quick Note On/Off pair was lost between audio blocks");
+}
+
+void testPolyphonicMelody(const std::filesystem::path& dir){
+    Engine engine;
+    std::string error;
+    const auto source=(dir/"polyphonic-note.wav").u8string();
+    wav(source,Rate,1,Rate*2,440,4000);
+    check(engine.load(0,source,error),error.c_str());
+    auto edit=engine.snapshot().edits[0];
+    edit.samplePlay=SamplePlayType::NoteOn;
+    edit.fadeMs=0;
+    edit.release=0;
+    engine.setEdit(0,edit);
+    engine.setMelodicSourcePad(0);
+    engine.setPerformanceMode(PerformanceMode::Chromatic);
+    engine.setRootNote(60);
+    engine.setTempo(120);
+    float block[Block*2];
+    const auto measurePitches=[&]{
+        constexpr double tau=6.283185307179586;
+        const std::array<double,3> frequencies={440.,440.*std::pow(2.,4./12.),440.*std::pow(2.,7./12.)};
+        std::array<double,3> sine{},cosine{},magnitude{};
+        constexpr int blocks=8;
+        for(int i=0;i<blocks;++i){
+            engine.render(block);
+            for(int j=0;j<Block;++j){
+                const int frame=i*Block+j;
+                const double sample=block[j*2]*(.5-.5*std::cos(tau*frame/(blocks*Block-1)));
+                for(int p=0;p<3;++p){
+                    const double phase=tau*frequencies[p]*frame/Rate;
+                    sine[p]+=sample*std::sin(phase);
+                    cosine[p]+=sample*std::cos(phase);
+                }
+            }
+        }
+        for(int p=0;p<3;++p)magnitude[p]=std::hypot(sine[p],cosine[p]);
+        return magnitude;
+    };
+    engine.setPlaying(true);
+    engine.render(block);
+    const auto chord=engine.pressMelodyNotes(0,{60,64,67},60,97,16,true);
+    check(chord[0].step==0&&chord[1].step==0&&chord[2].step==0,"triad notes landed on different steps");
+    const auto live=measurePitches();
+    check(*std::min_element(live.begin(),live.end())>10.,"the three live pitches were not audible together");
+    engine.releaseMelody(chord[1]);
+    const auto released=measurePitches();
+    check(released[0]>10.&&released[2]>10.&&released[1]<2.,"releasing the third did not isolate its voice");
+    for(int i=0;i<56;++i)engine.render(block);
+    engine.releaseMelody(chord[0]);
+    engine.releaseMelody(chord[2]);
+    engine.stop();
+    auto sequence=engine.snapshot().sequences[0];
+    check(sequence.melodyEvent(0,60)->length==3&&sequence.melodyEvent(0,64)->length==1
+          &&sequence.melodyEvent(0,67)->velocity==97,"the chord lost per-note length or velocity");
+    engine.setPlaying(true);
+    const auto replay=measurePitches();
+    check(*std::min_element(replay.begin(),replay.end())>10.,"recorded chord did not replay in full");
+    for(int i=0;i<18;++i)engine.render(block);
+    const auto replayReleased=measurePitches();
+    check(replayReleased[0]>10.&&replayReleased[2]>10.&&replayReleased[1]<2.,"sequencer gate released the wrong note");
+    engine.stop();
+
+    engine.setStepEvent(0,0,StepEvent{83,90,2,4},true,67);
+    check(engine.copyBar(0,0,0,1),"could not duplicate the chord bar");
+    check(engine.moveStepEvent(0,16,65,17,true,64),"could not move an individual chord note");
+    check(engine.deleteStepEvent(0,16,true,60),"could not delete the first note of a chord");
+    engine.copySequence(0,1);
+    const auto project=(dir/"polyphonic-melody.kicklab").u8string();
+    check(engine.save(project,error)&&engine.open(project,error),error.c_str());
+    sequence=engine.snapshot().sequences[1];
+    check(sequence.melodyEvent(0,64)&&sequence.melodyEvent(0,67)&&sequence.melodyEvent(0,67)->ratchet==2
+          &&sequence.melodyEvent(16,67)&&sequence.melody[16]==67&&sequence.melodyEvent(17,65)
+          &&!sequence.melodyEvent(16,64),"copy, individual edits or project reload altered the chord");
+    check(engine.clearBar(1,0)&&engine.snapshot().sequences[1].harmony.empty(),"clearing the chord bar left extra notes");
+    for(int note=61;note<61+MelodyPolyphony-1;++note)
+        if(!engine.snapshot().sequences[0].melodyEvent(0,note))
+            check(engine.insertStepEvent(note,0,true),"note was rejected below the polyphony limit");
+    check(!engine.insertStepEvent(75,0,true),"the step polyphony limit was not enforced");
 }
 int main(int argc,char**argv){try{
     SurfaceState surface;
@@ -313,6 +391,7 @@ int main(int argc,char**argv){try{
     testSampleImport(dir);
     testSampleEditor(dir/"editor");
     testMelodicRecording(dir);
+    testPolyphonicMelody(dir);
     auto path=[&](const char* n){return (dir/n).u8string();};
     wav(path("mono.wav"),48000,1,300);wav(path("resample.wav"),44100,2,4410);wav(path("long.wav"),48000,2,48000);wav(path("unity.wav"),48000,2,48000,997,32760);wav(path("layer-low.wav"),48000,1,4800,220,1000);wav(path("layer-high.wav"),48000,1,4800,220,10000);rampWav(path("ramp.wav"),4800);wav(path("Bass_Loop_130BPM.wav"),48000,2,int(std::llround(48000.*240./130.)));std::filesystem::create_directories(dir/"packs"/"industrial"/"loops");auto nested=(dir/"packs"/"industrial"/"loops"/"extensible.wav").u8string();extensibleWav(nested,48000,2,4800);
     Engine e;float block[Block*2];std::string error;

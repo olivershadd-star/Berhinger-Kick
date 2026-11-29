@@ -1,4 +1,4 @@
-KICK Lab 0.26.0 — durée des notes mélodiques
+KICK Lab 0.27.0 — accords polyphoniques
 
 Compilation MSVC native et tests audio sur GitHub Actions : réussis.
 Test de démarrage de l’interface Windows et création des catégories de bibliothèque : réussis.
@@ -6,6 +6,8 @@ Tests moteur Linux GCC 14.2 : réussis.
 Tests Linux avec AddressSanitizer et UndefinedBehaviorSanitizer : aucun diagnostic.
 
 Scénarios : Track Automation Level/Pan et FX Automation, copie de mesure et sauvegarde KICKLAB 16 ; piste unitaire à 100 % ; piste à 50 % ; sommation cohérente de deux pistes et mesure du dépassement MIX ; atténuation Master sans fausse limitation ; gain Master réel ; surcharge de seize pistes ; limiteur −1 dBFS ; vumètres de pistes ; export WAV 24 bits sans échantillon écrêté ; lecture WAV et silence ; Copy Pad complet et indépendant ; Copy/Clear Bar sur seize pistes avec Events et automations ; Delete Pad sans altérer les patterns ; Erase Notes Drum/mélodique par plage ; Color Editor par Program et par kit ; List Edit ; Pad Mixer Level/Pan ; Pad Mutes groupés ; Events Velocity/Probability/Ratchet/Length ; capture de vélocité REC ; quatre Layers ; Reverse ; One Shot, Note On et Note Off ; Choke ; Loop Sync ; Note Repeat ; Pad Perform ; ADSR ; 31 effets ; quatre inserts ; Programs réutilisables ; patterns A–H indépendants ; Pad/Keyboard/Chords/Step ; REC quantifié ; Next Sequence ; Song ; mixage ; profils Maschine+/LPD8 portables ; migrations anciennes ; continuité audio/graphique.
+
+0.27.0 joue et enregistre jusqu’à huit notes par pad mélodique. Les tests vérifient que les trois hauteurs d’une triade sont audibles, que le relâchement coupe la bonne voix en Note On, et que SÉQ, les copies de mesure et de pattern, l’édition individuelle et la sauvegarde conservent les notes et leurs paramètres. Les projets polyphoniques utilisent KICKLAB 17. Les anciens projets restent lisibles.
 
 0.26.0 mesure la durée des notes jouées en Keyboard au relâchement des pads, des touches du PC ou d'un clavier MIDI. Le départ suit la quantification existante. Events affiche la durée de 1 à 16 pas, conservée dans le projet.
 
