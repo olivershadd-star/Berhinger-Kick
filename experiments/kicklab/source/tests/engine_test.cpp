@@ -659,8 +659,11 @@ void testLibraryManagement(const std::filesystem::path& dir){
 
     check(engine.relocateSampleReferences(expected.u8string(),isolated.u8string(),false,0),"could not link the pad to its library copy");
     state=engine.snapshot();
-    check(state.paths[0]==isolated.u8string()&&state.layers[0][1].path==expected.u8string()&&state.edits[0].loopSync,
-          "copying the primary pad WAV also switched another layer or changed playback settings");
+    check(fs::u8path(state.paths[0]).lexically_normal()==isolated.lexically_normal(),
+          "the pad did not use the copied WAV");
+    check(fs::u8path(state.layers[0][1].path).lexically_normal()==expected.lexically_normal(),
+          "copying the primary pad WAV also switched another layer");
+    check(state.edits[0].loopSync,"copying the primary pad WAV changed playback settings");
 }
 
 int main(int argc,char**argv){try{
