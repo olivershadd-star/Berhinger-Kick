@@ -606,14 +606,16 @@ void testLibraryManagement(const std::filesystem::path& dir){
 
     Engine engine;
     std::string error;
-    check(engine.load(0,original.u8string(),error)&&engine.loadLayer(0,1,original.u8string(),error),error.c_str());
+    if(!engine.load(0,original.u8string(),error)||!engine.loadLayer(0,1,original.u8string(),error))
+        throw std::runtime_error("Library fixture could not load its WAV: "+error);
     auto edit=engine.snapshot().edits[0];
     edit.gain=.42;edit.semitones=-5;edit.loopSync=true;edit.sourceBpm=132;
     engine.setEdit(0,edit);
     engine.setLayerVelocityRange(0,1,90,127);
     engine.setLayerReverse(0,1,true);
     const auto project=(testDir/"before.kicklab").u8string(),kit=(testDir/"before.kickkit").u8string();
-    check(engine.save(project,error)&&engine.saveKit(kit,root.u8string(),error),error.c_str());
+    if(!engine.save(project,error)||!engine.saveKit(kit,root.u8string(),error))
+        throw std::runtime_error("Library fixture could not save its project and kit: "+error);
 
     const auto renamed=original.parent_path()/fs::u8path(u8"Grosse caisse été.wav");
     library.move(original,renamed,false);
@@ -634,15 +636,25 @@ void testLibraryManagement(const std::filesystem::path& dir){
           !fs::exists(renamed)&&fs::is_regular_file(trashed),"retiring a referenced WAV lost its audio");
     const auto newPack=root/"Pack drums";
     library.move(pack,newPack,true);
-    check(engine.open(project,error,root.u8string())&&engine.snapshot().paths[0]==trashed.u8string(),error.c_str());
-    check(engine.openKit(kit,root.u8string(),error)&&engine.snapshot().layers[0][1].path==trashed.u8string(),error.c_str());
+    library.readMoves();
+    const auto resolved=library.resolve(original.u8string());
+    if(fs::u8path(resolved).lexically_normal()!=trashed.lexically_normal())
+        throw std::runtime_error("Library move history resolved "+original.u8string()+" to "+resolved+"; expected "+trashed.u8string());
+    if(!engine.open(project,error,root.u8string()))throw std::runtime_error("Moved WAV project: "+error);
+    check(fs::u8path(engine.snapshot().paths[0]).lexically_normal()==trashed.lexically_normal(),
+          "the project did not reopen with the trashed WAV");
+    if(!engine.openKit(kit,root.u8string(),error))throw std::runtime_error("Moved WAV kit: "+error);
+    check(fs::u8path(engine.snapshot().layers[0][1].path).lexically_normal()==trashed.lexically_normal(),
+          "the kit did not reopen with the trashed WAV");
     const auto restored=library.restoreLastWave();
     const auto expected=newPack/"One Shots"/"Kicks"/renamed.filename();
     check(restored.first==trashed&&restored.second==expected&&fs::is_regular_file(expected),
           "restore ignored the folder's new location");
-    check(engine.open(project,error,root.u8string())&&engine.snapshot().paths[0]==expected.u8string(),
+    if(!engine.open(project,error,root.u8string()))throw std::runtime_error("Restored WAV project: "+error);
+    check(fs::u8path(engine.snapshot().paths[0]).lexically_normal()==expected.lexically_normal(),
           "old project did not follow rename, trash and restore");
-    check(engine.openKit(kit,root.u8string(),error)&&engine.snapshot().layers[0][1].path==expected.u8string(),
+    if(!engine.openKit(kit,root.u8string(),error))throw std::runtime_error("Restored WAV kit: "+error);
+    check(fs::u8path(engine.snapshot().layers[0][1].path).lexically_normal()==expected.lexically_normal(),
           "old kit did not follow rename, trash and restore");
 
     check(engine.relocateSampleReferences(expected.u8string(),isolated.u8string(),false,0),"could not link the pad to its library copy");

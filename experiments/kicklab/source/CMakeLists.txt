@@ -39,6 +39,7 @@ if(MSVC)
     # FX Automation adds sparse per-pattern lanes to Snapshot. MSVC reserves
     # all exhaustive-test locals in main's frame instead of reusing their
     # scoped storage, so the test runner needs more stack than the GUI.
+    target_compile_options(KickLab-Test PRIVATE /utf-8)
     target_link_options(KickLab-Test PRIVATE /STACK:134217728)
 endif()
 if(MINGW)
