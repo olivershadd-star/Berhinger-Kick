@@ -4,6 +4,8 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
+La version 0.30.0 ajoute **Gérer** au Browser. Tu peux y importer, classer, renommer, déplacer et retirer des WAV dans ta bibliothèque portable.
+
 La version 0.29.0 ajoute **Degrés** et **Progressions** à **CHORDS**. Chaque pattern garde sa tonalité, sa gamme et le choix triade ou septième.
 
 La version 0.28.0 ajoute les **Keygroups multisamples**. Chaque Program Keygroup peut contenir seize zones jouables avec des WAV différents.
@@ -69,7 +71,7 @@ La surface principale expose maintenant le slot d'effet sélectionné directemen
 - **Potentiomètres** : glisser verticalement pour un réglage continu. La molette agit sur le potentiomètre survolé ; ailleurs, elle continue de régler le tempo.
 - **Réinitialiser ce pad** : remet les réglages à leur valeur initiale et conserve son sample.
 - Cliquer directement sur un pad déclenche son one-shot. **STOP** arrête le transport et les voix.
-- **Ajouter à la bibliothèque** : ouvre la sauvegarde dans le dossier actuellement parcouru afin de choisir librement la catégorie ou le sous-dossier. Le pad est rattaché à cette copie en conservant ses réglages. Les effets ne sont pas rendus dans le WAV copié.
+- **Ajouter à la bibliothèque** copie le WAV du pad dans le dossier du Browser et rattache ce pad à la copie. Le nom peut ensuite être modifié dans **Browser → Gérer**.
 
 Les cinq pages **Pad Edit** regroupent Sample, ADSR, Loop Sync, comportement Drum et quatre Layers. La page Drum règle le type de lecture, la méthode de sélection des couches, le groupe Choke et la couleur. La page Layers choisit L1–L4, leurs limites de vélocité et Reverse. Elle est accessible par le menu 12 ou directement par **PITCH / PAD EDIT**.
 
@@ -133,6 +135,14 @@ Le bus Master utilise désormais un gain réel de −∞ à 0 dB, sans réductio
 WAV PCM 16/24/32 bits, flottant 32 bits et WAV Extensible PCM/flottant, mono/stéréo, de 8 à 192 kHz, jusqu'à 60 secondes et 64 Mo par fichier. Les WAV sont convertis à 48 kHz au chargement par interpolation linéaire. MP3, FLAC et AIFF ne sont pas pris en charge dans cette interface.
 
 **Bibliothèque / WAV** propose trois chemins : parcourir la bibliothèque locale, importer un WAV depuis un autre emplacement du PC, ou ouvrir directement le dossier dans l'Explorateur. Seul le dossier racine `samples` est créé ; ses catégories, packs et sous-dossiers appartiennent à l'utilisateur. Les samples d'usine Music Tribe ne font pas partie du dépôt public.
+
+### Gérer la bibliothèque dans Kick
+
+- Ouvre **Browser → Gérer** ou fais un clic droit sur une ligne. Pour ajouter ta banque, utilise **Importer un dossier et ses sous-dossiers**. Kick recopie les WAV et leur arborescence dans le dossier affiché. Tu peux aussi remettre ton dossier `samples` à côté de l’exécutable pour retrouver son contenu.
+- **Importer des WAV ici** permet d’en choisir plusieurs à la fois. **Importer et classer par nom** range les fichiers à partir de mots comme kick, snare, lead, hat ou bass. Les mots loop et boucle dirigent vers `XloopsX`. Les fichiers sans catégorie reconnue vont dans `Autres`. Les catégories sont créées au besoin.
+- **Copier le WAV du pad ici** enregistre une copie du WAV sélectionné dans le dossier affiché. Les copies homonymes reçoivent un numéro. **Nouveau dossier**, **Renommer** et **Déplacer** permettent de choisir ton propre rangement.
+- **Mettre le WAV à la corbeille** retire le son de la liste après confirmation. **Restaurer le dernier WAV retiré** le remet dans son dossier. Kick conserve les chemins des renommages et déplacements dans `samples/.kick-library-moves`. Les WAV de la corbeille se trouvent dans `samples/.kick-trash`, ce qui permet aussi aux projets et kits d’y retrouver leurs sons. Emporte le dossier `samples` complet si tu recopies ta bibliothèque.
+
 
 L'élément **Browser** suit maintenant l'arborescence réelle. Haut/bas ou la rotation 4D parcourt les éléments, droite ou Enter ouvre un dossier, gauche remonte au parent et Enter charge un WAV. Les dossiers sont affichés avant les fichiers. La préécoute `AUD OFF/AUTO/MAN` ignore les dossiers, joue le WAV une fois et ne remplace pas le sample du pad.
 

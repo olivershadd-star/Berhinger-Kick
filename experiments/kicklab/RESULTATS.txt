@@ -1,11 +1,13 @@
-KICK Lab 0.29.0 — Progressions Pad Perform
+KICK Lab 0.30.0 — Gestion de la bibliothèque
 
 Compilation MSVC native et tests audio sur GitHub Actions : réussis.
-Test de démarrage de l’interface Windows et création des catégories de bibliothèque : réussis.
+Test de l’interface Windows et actualisation des deux Browsers après un renommage, un retrait et une restauration.
 Tests moteur Linux GCC 14.2 : réussis.
 Tests Linux avec AddressSanitizer et UndefinedBehaviorSanitizer : aucun diagnostic.
 
 Scénarios : Track Automation Level/Pan et FX Automation, copie de mesure et sauvegarde KICKLAB 16 ; piste unitaire à 100 % ; piste à 50 % ; sommation cohérente de deux pistes et mesure du dépassement MIX ; atténuation Master sans fausse limitation ; gain Master réel ; surcharge de seize pistes ; limiteur −1 dBFS ; vumètres de pistes ; export WAV 24 bits sans échantillon écrêté ; lecture WAV et silence ; Copy Pad complet et indépendant ; Copy/Clear Bar sur seize pistes avec Events et automations ; Delete Pad sans altérer les patterns ; Erase Notes Drum/mélodique par plage ; Color Editor par Program et par kit ; List Edit ; Pad Mixer Level/Pan ; Pad Mutes groupés ; Events Velocity/Probability/Ratchet/Length ; capture de vélocité REC ; quatre Layers ; Reverse ; One Shot, Note On et Note Off ; Choke ; Loop Sync ; Note Repeat ; Pad Perform ; ADSR ; 31 effets ; quatre inserts ; Programs réutilisables ; patterns A–H indépendants ; Pad/Keyboard/Chords/Step ; REC quantifié ; Next Sequence ; Song ; mixage ; profils Maschine+/LPD8 portables ; migrations anciennes ; continuité audio/graphique.
+
+0.30.0 vérifie l’import WAV d’un pack avec sous-dossiers, le tri par nom, les collisions, le renommage, la corbeille et la restauration. Le test ouvre un projet et un kit enregistrés avant le déplacement du WAV et vérifie le maintien des réglages et couches du pad.
 
 0.29.0 vérifie les degrés des progressions, les triades et septièmes majeures et mineures, la capture des notes au même pas, la durée par note, les notes communes à deux pads en arpège et la réouverture d’un projet KICKLAB 19 avec ou sans Keygroup.
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "engine.hpp"
+#include "sample_library.hpp"
 #include "audio_queue.hpp"
 #include "control_surface.hpp"
 #include <algorithm>
@@ -571,6 +572,85 @@ void testChordProgressions(const std::filesystem::path& dir){
     engine.releaseArpeggioNotes(common,newHold);
 }
 
+void testLibraryManagement(const std::filesystem::path& dir){
+    namespace fs=std::filesystem;
+    auto testDir=dir/"managed-library";
+    for(int suffix=2;!fs::create_directory(testDir);++suffix)
+        testDir=dir/("managed-library-"+std::to_string(suffix));
+    const auto incoming=testDir/"Industrial Pack";
+    const auto root=testDir/"samples";
+    fs::create_directories(incoming/"One Shots"/"Kicks");
+    fs::create_directories(incoming/"Empty category");
+    fs::create_directories(root);
+    const auto source=incoming/"One Shots"/"Kicks"/"BD 909.WAV";
+    wav(source.u8string(),Rate,1,4096);
+    std::ofstream(incoming/"Pack licence.txt")<<"test fixture";
+    SampleLibrary library(root);
+    int copied=0,failed=0;
+    const auto pack=library.importFolder(incoming,root,copied,failed);
+    const auto original=pack/"One Shots"/"Kicks"/source.filename();
+    check(copied==1&&failed==0&&fs::is_regular_file(original)&&
+          fs::is_directory(pack/"Empty category")&&!fs::exists(pack/"Pack licence.txt"),
+          "pack import did not preserve the sample tree");
+    const auto kicks=library.sortFolder(source,root);
+    const auto isolated=library.copyWave(source,kicks);
+    const auto another=library.copyWave(source,kicks);
+    check(kicks.filename()=="Kicks"&&another.filename()=="BD 909 (2).WAV"&&fs::is_regular_file(source),
+          "sample classification or duplicate naming was destructive");
+    check(library.sortFolder("Mystery.wav",root).filename()=="Autres"&&
+          library.sortFolder("kick loop 120.wav",root).filename()=="XloopsX"&&
+          library.sortFolder("lead01.wav",root).filename()=="Leads",
+          "automatic sort ignored a known token or the fallback folder");
+    check(!validLibraryName("../escape")&&!validLibraryName("LPT1.wav")&&validLibraryName(fs::u8path(u8"Caisse claire été")),
+          "library name validation rejected a normal name or allowed an invalid one");
+
+    Engine engine;
+    std::string error;
+    check(engine.load(0,original.u8string(),error)&&engine.loadLayer(0,1,original.u8string(),error),error.c_str());
+    auto edit=engine.snapshot().edits[0];
+    edit.gain=.42;edit.semitones=-5;edit.loopSync=true;edit.sourceBpm=132;
+    engine.setEdit(0,edit);
+    engine.setLayerVelocityRange(0,1,90,127);
+    engine.setLayerReverse(0,1,true);
+    const auto project=(testDir/"before.kicklab").u8string(),kit=(testDir/"before.kickkit").u8string();
+    check(engine.save(project,error)&&engine.saveKit(kit,root.u8string(),error),error.c_str());
+
+    const auto renamed=original.parent_path()/fs::u8path(u8"Grosse caisse été.wav");
+    library.move(original,renamed,false);
+    check(engine.relocateSampleReferences(original.u8string(),renamed.u8string(),false),"active references were not renamed");
+    auto state=engine.snapshot();
+    check(state.paths[0]==renamed.u8string()&&state.layers[0][1].path==renamed.u8string()&&
+          state.layers[0][1].velocityStart==90&&state.layers[0][1].reverse&&
+          state.edits[0].gain==.42&&state.edits[0].sourceBpm==132,"renaming altered pad data or lost a layer");
+    bool rejected=false;
+    try{library.move(isolated,another,false);}catch(const std::exception&){rejected=true;}
+    check(rejected&&fs::is_regular_file(isolated)&&fs::is_regular_file(another),"a conflicting move overwrote a WAV");
+    rejected=false;
+    try{library.move(renamed,incoming/"Outside.wav",false);}catch(const std::exception&){rejected=true;}
+    check(rejected&&fs::is_regular_file(renamed),"a move escaped the sample library");
+
+    const auto trashed=library.trashWave(renamed);
+    check(engine.relocateSampleReferences(renamed.u8string(),trashed.u8string(),false)&&
+          !fs::exists(renamed)&&fs::is_regular_file(trashed),"retiring a referenced WAV lost its audio");
+    const auto newPack=root/"Pack drums";
+    library.move(pack,newPack,true);
+    check(engine.open(project,error,root.u8string())&&engine.snapshot().paths[0]==trashed.u8string(),error.c_str());
+    check(engine.openKit(kit,root.u8string(),error)&&engine.snapshot().layers[0][1].path==trashed.u8string(),error.c_str());
+    const auto restored=library.restoreLastWave();
+    const auto expected=newPack/"One Shots"/"Kicks"/renamed.filename();
+    check(restored.first==trashed&&restored.second==expected&&fs::is_regular_file(expected),
+          "restore ignored the folder's new location");
+    check(engine.open(project,error,root.u8string())&&engine.snapshot().paths[0]==expected.u8string(),
+          "old project did not follow rename, trash and restore");
+    check(engine.openKit(kit,root.u8string(),error)&&engine.snapshot().layers[0][1].path==expected.u8string(),
+          "old kit did not follow rename, trash and restore");
+
+    check(engine.relocateSampleReferences(expected.u8string(),isolated.u8string(),false,0),"could not link the pad to its library copy");
+    state=engine.snapshot();
+    check(state.paths[0]==isolated.u8string()&&state.layers[0][1].path==expected.u8string()&&state.edits[0].loopSync,
+          "copying the primary pad WAV also switched another layer or changed playback settings");
+}
+
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -602,6 +682,7 @@ int main(int argc,char**argv){try{
     testPolyphonicMelody(dir);
     testKeygroups(dir);
     testChordProgressions(dir);
+    testLibraryManagement(dir);
     auto path=[&](const char* n){return (dir/n).u8string();};
     wav(path("mono.wav"),48000,1,300);wav(path("resample.wav"),44100,2,4410);wav(path("long.wav"),48000,2,48000);wav(path("unity.wav"),48000,2,48000,997,32760);wav(path("layer-low.wav"),48000,1,4800,220,1000);wav(path("layer-high.wav"),48000,1,4800,220,10000);rampWav(path("ramp.wav"),4800);wav(path("Bass_Loop_130BPM.wav"),48000,2,int(std::llround(48000.*240./130.)));std::filesystem::create_directories(dir/"packs"/"industrial"/"loops");auto nested=(dir/"packs"/"industrial"/"loops"/"extensible.wav").u8string();extensibleWav(nested,48000,2,4800);
     Engine e;float block[Block*2];std::string error;

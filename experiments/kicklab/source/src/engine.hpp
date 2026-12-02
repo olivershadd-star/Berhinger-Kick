@@ -250,6 +250,7 @@ public:
     Engine& operator=(const Engine&)=delete;
     bool load(int pad,const std::string& path,std::string& error,bool preserveEdit=false);
     bool loadLayer(int pad,int layer,const std::string& path,std::string& error);
+    bool relocateSampleReferences(const std::string& from,const std::string& to,bool directory,int copiedPad=-1);
     bool editSample(int pad,SampleEditAction action,const std::string& folder,std::string& error);
     bool canUndoSampleEdit(int pad);
     bool undoSampleEdit(int pad,std::string& error);
@@ -358,7 +359,7 @@ public:
     // Renders exactly one cycle of the currently active sequence through the
     // real mixer and insert chain, as stereo 48 kHz / 24-bit PCM.
     bool exportCurrentPatternWav(const std::string&,std::string& error);
-    bool open(const std::string&,std::string& error);
+    bool open(const std::string&,std::string& error,const std::string& sampleRoot={});
 private:
     bool loadLayerImpl(int pad,int layer,const std::string& path,std::string& error,bool resetEdit);
     struct Impl; std::unique_ptr<Impl> impl;
