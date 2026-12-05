@@ -117,7 +117,7 @@ L'import direct d'un WAV valide remet les réglages du pad à zéro et conserve 
 - **Next Sequence** affecte les séquences 1–16 aux pads. À l'arrêt, le choix est immédiat ; pendant la lecture, la nouvelle séquence est mise en attente jusqu'à la fin complète de la séquence courante.
 - **Song Editor** enchaîne jusqu'à 32 étapes, chacune composée d'une séquence et de 1 à 128 répétitions. `Lire` lance l'arrangement et s'arrête à sa fin.
 - L'écran qui possède le focus détermine le rôle contextuel des pads : samples/notes, sélection de séquence ou sélection pour Song. Le clic droit d'un pad continue à charger un WAV.
-- Espace : lecture/pause du séquenceur. Échap : arrêt et coupure des voix.
+- **Espace** bascule entre lecture et pause. **Échap** revient en arrière dans la surface. **STOP** arrête le transport et coupe les voix.
 - Pads au clavier, par rangée : **A Z E R / Q S D F / W X C V / 1 2 3 4**. Le clic est toujours disponible.
 - Tempo : boutons − / + ou molette. Volume général : barre Master.
 - Clic droit sur un pad : charger un WAV. Glisser-déposer un WAV sur un pad ou sur l'éditeur est également possible.
@@ -126,7 +126,7 @@ L'import direct d'un WAV valide remet les réglages du pad à zéro et conserve 
 - Les boutons A–H du template Maschine changent les pages de notes à l'intérieur du contrôleur : ils ne sélectionnent donc pas automatiquement les banques KICK. En Pad Mode, les pages apprises déclenchent les mêmes seize pads sans changer de banque. En Keyboard, toutes les notes MIDI reçues conservent leur hauteur, ce qui permet d'utiliser ces pages comme registres/octaves. Les banques KICK A–H restent sélectionnables à la souris ou par huit autres commandes MIDI apprises.
 - Dans le Track Mixer et le Pad Mixer, la page physique 1 vise 1–8 et la page 2 vise 9–16 ; ailleurs, les Q-Links restent contextuels. Le profil `KICKMIDI 5` possède une copie portable dans `profiles/MaschinePlus.kickmidi` et relit les versions 1–4. La rotation 4D reste disponible en relatif `1/127`, `ABS` ou `63/65`.
 - Chaque apprentissage sauvegarde immédiatement le profil. `SETTINGS → Sauvegarder les profils MIDI maintenant` force l'écriture de `profiles/MaschinePlus.kickmidi` et `profiles/LPD8.kickmidi`. Le second conserve pads A–H, CC des macros et cibles FX. AppData n'est qu'une sauvegarde secondaire de Maschine ; le dossier portable reste la référence visible.
-- En **Keyboard**, REC quantifie le début de la note sur la grille FOLLOW et mesure sa durée au relâchement. La durée est arrondie à la double croche, de 1 à 16 pas, et se retrouve dans **Events → Length**. Le mode de lecture **Note On** du pad source joue jusqu'à cette durée, puis applique le release de l'enveloppe. En **One Shot**, le sample continue normalement jusqu'à sa fin. La piste mélodique stocke une seule hauteur par pas.
+- En **Keyboard**, REC quantifie le début de la note sur la grille FOLLOW et mesure sa durée au relâchement. La durée est arrondie à la double croche, de 1 à 16 pas, et se retrouve dans **Events → Length**. Le mode de lecture **Note On** du pad source joue jusqu'à cette durée, puis applique le release de l'enveloppe. En **One Shot**, le sample continue normalement jusqu'à sa fin. Plusieurs hauteurs peuvent partager le même pas.
 
 ## WAV et projets
 

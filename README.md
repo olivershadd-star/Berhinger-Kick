@@ -1,171 +1,151 @@
-<div align="center">
-
 # KICK
-### ORIGINAL DRUM MACHINE · WINDOWS PORT · SEQUENCER DEVELOPMENT
 
-![Status](https://img.shields.io/badge/STATUS-PUBLIC_TEST_BUILD-EF343E?style=for-the-badge&labelColor=10151E)
-![Version](https://img.shields.io/badge/VERSION-0.30.0_PREVIEW-19B9FF?style=for-the-badge&labelColor=10151E)
-![Windows](https://img.shields.io/badge/WINDOWS-10%20%2F%2011_X64-19B9FF?style=for-the-badge&labelColor=10151E)
-![Licence](https://img.shields.io/badge/LICENCE-AGPL--3.0--or--later-F5C343?style=for-the-badge&labelColor=10151E)
+**Boîte à rythmes, sampler et séquenceur pour Windows · ANKS Labs**
 
-**ANKS LABS // BUILD. BREAK. REWIRE. LISTEN.**
+Portage communautaire indépendant à partir du code source de Behringer KICK (Music Tribe). La version portable propose seize pads, deux écrans contextuels et huit potentiomètres. La souris et le clavier donnent accès à la surface, avec prise en charge de Maschine+, de l’Akai LPD8 et d’un clavier MIDI.
 
-[![DOWNLOAD](https://img.shields.io/badge/DOWNLOAD-TEST_BUILD_0.30.0-EF343E?style=for-the-badge&labelColor=10151E)](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.30.0-preview)
-[![SOURCES](https://img.shields.io/badge/SOURCE-CODE-19B9FF?style=for-the-badge&labelColor=10151E)](https://github.com/olivershadd-star/Berhinger-Kick)
-[![RELEASES](https://img.shields.io/badge/ALL-BUILDS-F5C343?style=for-the-badge&labelColor=10151E)](https://github.com/olivershadd-star/Berhinger-Kick/releases)
+**Windows 10/11 x64 · Version 0.30.0 Preview · Sans installation**
 
-</div>
+[**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v0.30.0-preview/KickLab-Windows-x64-0.30.0-preview.zip) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.30.0-preview) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
----
+## Sommaire
 
-> **CURRENT STATUS — PUBLIC TEST BUILD, NOT A STABLE RELEASE.** The priority is the independent Windows port of the original KICK drum machine. Rebuilding and refining the sequencer comes first; expanding it into a groovebox comes later.
->
-> **STATUT — VERSION PUBLIQUE DE TEST, NON STABLE.** La priorité est le portage indépendant sous Windows de la boîte à rythmes KICK d'origine. La reconstruction et l'amélioration du séquenceur passent d'abord ; son évolution vers une groovebox viendra ensuite.
+- [Démarrage rapide](#démarrage-rapide)
+- [Commandes de la surface](#commandes-de-la-surface)
+- [Gérer la bibliothèque de sons](#gérer-la-bibliothèque-de-sons)
+- [Séquençage et enregistrement](#séquençage-et-enregistrement)
+- [Patterns, kits et arrangement](#patterns-kits-et-arrangement)
+- [Édition du son, effets et mixage](#édition-du-son-effets-et-mixage)
+- [Sauvegarde et export WAV](#sauvegarde-et-export-wav)
+- [Configuration MIDI](#configuration-midi)
+- [Dépannage](#dépannage)
+- [État du portage et compilation](#état-du-portage)
+- [English quick start](#english-quick-start)
 
-## 01 // WHAT IS KICK? — QU'EST-CE QUE KICK ?
+## Démarrage rapide
 
-**EN**
+1. **Extrais tout le ZIP** dans un dossier où tu peux enregistrer des fichiers. Garde `demo-kit` à côté de `KickLab.exe`.
+2. **Lance `KickLab.exe`**, sélectionne **A**, puis clique sur le premier pad en **PAD MODE** pour écouter le kick de démonstration. Si tu as déjà ta banque, place ton dossier `samples` à côté de l’exécutable et ouvre **BROWSER**.
+3. **Ouvre SÉQ**. Sur la première ligne, clique sur les pas **1, 5, 9 et 13** pour programmer quatre kicks. Sur la deuxième ligne, ajoute deux pas **5 et 13** pour la caisse claire du kit de démonstration.
+4. **Appuie sur PLAY** ou sur la barre d’espace. Tu peux modifier les pas pendant la lecture. **STOP** arrête le transport et coupe les voix.
+5. **Enregistre ton travail** avec **FILE → Enregistrer**. Pour obtenir une boucle audio prête à glisser dans Ableton, utilise **FILE → Exporter le pattern actif en WAV…**.
 
-**KICK** is a drum-machine project originally developed by **Music Tribe / Behringer**, whose source code has been made publicly available. **ANKS Labs** is working on an independent Windows adaptation of this existing codebase.
+## Commandes de la surface
 
-The software **remains KICK**. Some modifications have already been made to adapt it to a PC, but the project is intentionally still focused on **porting the original machine**, rather than replacing its design with an entirely different instrument.
+![Surface Windows de KICK avec deux écrans, huit potentiomètres et seize pads](experiments/kicklab/APERCU-MASCHINE-PLUS.png)
 
-The first major goal is to **rebuild, complete and improve the sequencer** at the heart of the drum machine, with reliable patterns, editing, timing, audio and MIDI control. Once that foundation is solid, the ambition is to **turn the drum machine into a fuller groovebox**, progressively extending composition and performance capabilities.
+*Aperçu de la disposition de la surface Windows.*
 
-**FR**
+| Commande | Fonction |
+| --- | --- |
+| **MENU** | Ramène les deux écrans au menu principal. |
+| **Écrans A et B** | Clique sur un écran pour le cibler. Les touches **1–8** au-dessus des écrans exécutent les actions de la page affichée. |
+| **P1–P4 / P5–P8** | Règlent les paramètres affichés sur A et B. Glisse verticalement sur un potentiomètre ou utilise la molette au-dessus. |
+| **KICK / SÉQ** | Alterne entre la matrice de seize pads et la grille de séquençage. |
+| **PAD MODE / KEYBOARD / CHORDS / STEP** | Joue les samples, les hauteurs ou les accords, ou édite les seize pas d’une piste. |
+| **A–H** | Sélectionne les huit premiers patterns depuis la surface. Les seize séquences sont accessibles depuis **Sequences**. |
+| **Flèches / Entrée / Échap** | Navigue dans la page active, valide l’action et reviens en arrière. **Tab** change l’écran actif. |
+| **Clavier AZERTY** | Déclenche les pads avec **A Z E R / Q S D F / W X C V / 1 2 3 4**. |
 
-**KICK** est un projet de boîte à rythmes développé à l'origine par **Music Tribe / Behringer**, dont le code source a été rendu public. **ANKS Labs** travaille sur une adaptation indépendante de ce code pour Windows.
+Pour personnaliser les couleurs et charger une image, ouvre **SETTINGS → Apparence et fond d’écran…**. Les réglages sont conservés dans le dossier portable `appearance`.
 
-Le logiciel **conserve le nom KICK**. Quelques modifications ont déjà été apportées pour adapter son utilisation sur PC, mais le projet reste volontairement **centré sur le portage de la machine d'origine**. Il ne s'agit pas, à ce stade, d'un nouvel instrument entièrement transformé.
+## Gérer la bibliothèque de sons
 
-Le premier grand objectif consiste à **reconstruire, compléter et améliorer le séquenceur** de cette boîte à rythmes : patterns, édition, timing, audio et contrôle MIDI. Sur cette base, l'ambition est ensuite de **faire évoluer la boîte à rythmes vers une véritable groovebox**, en enrichissant progressivement ses possibilités de composition et de jeu.
+KICK lit le dossier `samples` situé à côté de l’exécutable. Tu peux reprendre ton dossier d’une version à l’autre, y compris les catégories, les packs et leurs sous-dossiers. KICK crée le dossier racine au besoin. Le kit de démo se trouve dans `demo-kit`.
 
-> **PORT FIRST. SEQUENCE NEXT. GROOVEBOX LATER.**
->
-> **D'abord le portage. Ensuite le séquenceur. Puis la groovebox.**
+### Parcourir, écouter et charger
 
-## 02 // DEVELOPMENT DIRECTION — DIRECTION DU PROJET
+1. Sélectionne le **pad de destination**, puis ouvre **BROWSER**.
+2. Double-clique sur un dossier pour l’ouvrir, puis sur un WAV pour le charger dans le pad. Au clavier, utilise **Haut/Bas** pour parcourir, **Entrée** pour ouvrir ou charger et **Gauche** pour remonter d’un dossier.
+3. Choisis **AUD AUTO** pour préécouter les WAV au fil de la navigation ou **AUD MAN** pour déclencher l’écoute à la demande. La préécoute laisse le sample assigné au pad en place.
 
-| Phase | English | Français |
-|:--|:--|:--|
-| **01 — Windows port / Portage** | Preserve the original KICK architecture, adapt the interface and audio/MIDI operation to Windows, and correct incomplete functions. | Conserver l'architecture de KICK, adapter l'interface et les fonctions audio/MIDI à Windows, corriger les parties incomplètes. |
-| **02 — Drum sequencer / Séquenceur** | Rebuild, stabilize and extend the drum-machine sequencer and pattern editing before expanding the instrument's scope. | Reconstruire, fiabiliser et améliorer le séquenceur de boîte à rythmes et l'édition des patterns avant d'élargir le projet. |
-| **03 — Groovebox / Évolution** | Progressively add broader composition, sequencing and performance possibilities on top of a stable KICK foundation. | Ajouter progressivement des possibilités de composition, de séquençage et de jeu, à partir d'une base KICK stable. |
-| **04 — VST3 / Future research** | Investigate a separate VST3 / Ableton-oriented workflow only when the core application is ready. | Envisager un format VST3 adapté notamment à Ableton lorsque le cœur de l'application sera prêt. |
+### Importer, ranger, renommer ou retirer un WAV
 
-*These are development intentions, not a feature-completion claim or release schedule.*
+Ouvre **Gérer** dans le Browser ou fais un clic droit sur une ligne.
 
-*Il s'agit d'orientations de développement, pas d'une liste de fonctions déjà finalisées ni d'un calendrier de sortie.*
+| Action | Résultat |
+| --- | --- |
+| **Importer un dossier et ses sous-dossiers…** | Copie les WAV d’une banque ou d’un pack dans le dossier affiché et conserve leur arborescence. |
+| **Importer des WAV ici…** | Copie les fichiers sélectionnés dans le dossier affiché. |
+| **Importer et classer par nom…** | Trie selon des mots comme `kick`, `snare`, `lead` ou `bass`. Les fichiers identifiés comme boucles sont rangés dans `XloopsX`, les autres fichiers sans catégorie dans `Autres`. |
+| **Copier le WAV du pad ici** | Ajoute une copie du WAV du pad sélectionné et relie le pad à cette copie. Un suffixe distingue les fichiers de même nom. |
+| **Nouveau dossier… / Renommer… / Déplacer…** | Organise la banque manuellement depuis KICK. |
+| **Mettre le WAV à la corbeille… / Restaurer le dernier WAV retiré** | Retire le WAV du Browser après confirmation et permet de restaurer le dernier fichier retiré. |
 
-## 03 // CURRENT INTERFACE — INTERFACE ACTUELLE
+**Pour transférer la banque**, copie le dossier `samples` au complet. Il contient aussi `.kick-library-moves`, qui conserve la trace des déplacements et renommages, et `.kick-trash`, qui contient les WAV retirés. KICK utilise ces informations pour retrouver les sons référencés par les projets et les kits.
 
-![KICK Windows interface with Maschine+ layout](experiments/kicklab/APERCU-MASCHINE-PLUS.png)
+## Séquençage et enregistrement
 
-**EN** — The interface shown here belongs to the current Windows experiment. Its layout is being adapted for mouse/keyboard and MIDI controller operation. The visuals and workflow are still evolving.
+### Éditer une mesure
 
-**FR** — Cette capture présente l'interface du portage Windows actuel. Sa disposition est adaptée au travail à la souris, au clavier et avec des contrôleurs MIDI. L'apparence et le fonctionnement continuent d'évoluer.
+- **SÉQ** affiche une mesure de seize pas sur seize lignes. En mode Drum, chaque ligne correspond à un pad. Clique sur une cellule pour ajouter ou retirer un événement. Les boutons **1–4** règlent la longueur et **< BAR >** change la mesure affichée.
+- En **STEP**, les seize pads représentent les pas de la mesure choisie pour la piste active. Fais **SELECT + pad** pour changer de piste et utilise **BAR 1–4** dans les raccourcis à droite des pads pour choisir la mesure à éditer. Tu peux continuer à éditer cette mesure pendant que le transport avance. **FOLLOW** permet de suivre le défilement de la lecture si tu le souhaites.
+- Pour recopier une mesure, sélectionne-la et appuie sur **COPY BAR**. Choisis la mesure de destination, puis appuie sur **PASTE BAR**. **DUP NEXT** la duplique sur la mesure suivante.
 
-## 04 // DOWNLOAD & FIRST LAUNCH — TÉLÉCHARGEMENT
+### Jouer et enregistrer
 
-### [⬇ Download / Télécharger KICK 0.30.0 preview — Windows x64](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v0.30.0-preview/KickLab-Windows-x64-0.30.0-preview.zip)
+1. En **PAD MODE**, joue les sons de ton kit. Pour une mélodie, sélectionne le pad source, puis passe en **KEYBOARD**. Pour les accords, ouvre **CHORDS** et choisis **LIBRE**, **DEGRÉS** ou **PROGRESSIONS**.
+2. Choisis la quantification avec **FOLLOW / Grid**. Les résolutions d’enregistrement sont **1/4**, **1/8** et **1/16**.
+3. Arme **REC**, lance **PLAY**, puis joue à la souris, sur les pads, au clavier de l’ordinateur ou au clavier MIDI. L’enregistrement capte la vélocité MIDI et la durée des notes mélodiques. Coupe **NOTE REPEAT / Arp** si tu veux enregistrer les accords joués ensemble.
+4. Affine une note avec **EVENTS** pour régler vélocité, durée, probabilité ou répétitions (*ratchet*). **Shift + EVENTS** ouvre **List Edit**, où chaque note peut être éditée séparément.
 
-[Release 0.30.0](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.30.0-preview) · [All releases / Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
+## Patterns, kits et arrangement
 
-**EN — Quick start**
+- **Un pattern** contient les événements, la longueur et l’automation de la séquence. **Un Program** contient les samples et réglages des pads. Chaque pattern a son Program assigné et plusieurs patterns peuvent utiliser le même Program.
+- Pour créer une variation, sélectionne le pattern source, appuie sur **DUPLICATE**, puis choisis la destination **A–H**. Le Program déjà assigné à la destination est conservé. Pour dupliquer ou assigner un Program, ouvre **PLUG-IN / Instance**.
+- Pour changer de pattern en rythme, utilise **Next Sequence**. Pendant la lecture, le choix est mis en attente jusqu’à la fin de la boucle en cours.
+- Pour construire un morceau, ouvre **Song Editor** via **IDEAS / Song**. Attribue une séquence et un nombre de répétitions à chaque ligne, puis lance **Lire**. Un arrangement peut contenir jusqu’à 32 lignes.
 
-1. Extract the entire ZIP to a writable folder on Windows 10/11 x64.
-2. Keep `demo-kit` next to the executable and create or keep a `samples` folder there.
-3. Launch `KickLab.exe` and load WAV samples using the Browser or a pad's context menu.
-4. Choose pattern A–H, then use Pad, Keyboard or Step mode.
-5. Use File/Save to save projects (`.kicklab`), kits (`.kickkit`) or export WAV audio.
+## Édition du son, effets et mixage
 
-**FR — Démarrage rapide**
+| Je veux… | J’ouvre… |
+| --- | --- |
+| Ajuster le pitch, le volume, l’ADSR, le mode de lecture ou les couches de vélocité | **PITCH / PAD EDIT**. Les quatre couches peuvent recevoir des WAV distincts. |
+| Synchroniser une boucle au tempo du pattern | **PITCH / PAD EDIT → Loop Sync**. Vérifie le BPM du sample. La synchronisation agit sur la vitesse de lecture et donc sur la hauteur. |
+| Découper un WAV, l’inverser ou appliquer un fondu sur une région | **SAMPLING**. Les éditions audio créent une nouvelle version dans `samples/Editions`. |
+| Construire un instrument multisample | **PLUG-IN / Instance → NOUV. KEYGROUP**. Règle la note d’origine et la plage de chaque zone, puis charge ses WAV. |
+| Charger un effet ou régler ses paramètres | **PERFORM / FX**. Choisis un des quatre inserts du pad. Les deux écrans peuvent montrer deux inserts ou deux pages d’un effet. KICK inclut 31 effets Airwindows dans cette version. |
+| Régler le niveau et le panoramique des pistes | **MIXER** pour les pistes du pattern, **Shift + MIXER** pour les pads du Program. Dans Track Mixer, **LEVEL** donne la valeur en pourcentage et **PK** affiche la crête mesurée. |
+| Enregistrer des changements de niveau, de panoramique ou d’effets | Active **AUTO** pendant la lecture et manipule les paramètres de la page Mixer ou FX. Les mouvements sont écrits dans le pattern. |
 
-1. Extraire entièrement le ZIP dans un dossier accessible en écriture sous Windows 10/11 x64.
-2. Conserver `demo-kit` près de l'exécutable et créer ou conserver un dossier `samples`.
-3. Lancer `KickLab.exe` et charger les WAV par le Browser ou le clic droit sur un pad.
-4. Choisir un pattern A–H, puis utiliser les modes Pad, Keyboard ou Step.
-5. Utiliser File/Save pour sauvegarder un projet (`.kicklab`), un kit (`.kickkit`) ou exporter un WAV.
+Sur le **Master**, **MIX** indique le niveau de la somme des pistes avant le volume général. **PRE** indique le niveau avant le limiteur, **OUT** celui de la sortie et **LIMIT GR** la réduction de gain. Si **MIX** dépasse régulièrement 0 dBFS, baisse les pistes qui contribuent le plus au niveau et surveille **OUT**.
 
-**Naming note / Note de nommage :** `KickLab.exe`, `.kicklab` and the ZIP archive are **current technical filenames kept for compatibility** with the published test build. The **project and software name presented here is KICK**; the binaries have not been renamed by this README change.
+## Sauvegarde et export WAV
 
-**Samples / Échantillons :** the `samples` library is external and belongs to the user; no commercial samples are included. / La bibliothèque `samples` est externe et personnelle ; aucun son commercial n'est fourni.
+| Fichier | Commande dans FILE | Contenu |
+| --- | --- | --- |
+| **Projet `.kicklab`** | **Enregistrer** ou **Enregistrer sous…** | Patterns, Programs, arrangement, tempo, mixage et références aux WAV. |
+| **Kit `.kickkit`** | **Sauvegarder le Program actif comme kit…** | Samples référencés et réglages du Program actif. Utilise **Charger un kit dans le Program actif…** pour le réutiliser. |
+| **Audio `.wav`** | **Exporter le pattern actif en WAV…** | Un passage complet du pattern actif, de une à quatre mesures, avec son mixage et ses inserts. Stéréo PCM 24 bits à 48 kHz. |
 
-## 05 // WHAT WORKS IN 0.30.0? — FONCTIONS DE LA PREVIEW
+Les projets et kits référencent les WAV sur le disque. Garde les fichiers audio accessibles quand tu rouvres un projet. Pour un kit portable, conserve ses WAV dans `samples` et emporte ce dossier avec le kit. Le dossier `kits/User` est prévu pour tes kits personnels.
 
-The following features are documented for the current **test build**. Some workflows still require additional testing and refinement.
+## Configuration MIDI
 
-Les fonctions suivantes sont documentées pour la **version de test** actuelle. Certains comportements demandent encore des corrections et validations.
+1. **Maschine+** — Branche le contrôleur au PC et active le mode MIDI avec **Shift + Channel/MIDI**. Dans **SETTINGS → Entrées MIDI / contrôleurs…**, choisis **Maschine Plus Virtual** si Windows affiche les ports **MIDI** et **Virtual**.
+2. **Assigner des commandes** — Ouvre **MIDI Control** avec **Shift + CHANNEL**. Clique sur la commande à apprendre, puis actionne le bouton, le potentiomètre ou le pad matériel. Les deux pages de potentiomètres et les huit pages de pads peuvent être apprises. Sur Maschine+, les boutons A–H changent la page de notes du contrôleur. Pour choisir les patterns KICK, utilise les boutons de l’interface ou une commande MIDI apprise.
+3. **LPD8** — Branche-le au PC ou à un hub relié au PC. Apprends les huit pads depuis les boutons **A–H** de la colonne droite par clic droit. Pour une macro **M1–M8**, règle d’abord le paramètre FX voulu, puis fais un clic droit sur la macro pour le lier. **Shift + clic droit** lance son apprentissage MIDI.
+4. **Clavier MIDI** — Branche le MPK Mini au PC ou au hub. Sélectionne un pad source en **KEYBOARD** ou un Program **Keygroup** pour jouer les notes reçues.
+5. **Conserver les assignations** — Dans **SETTINGS**, utilise **Sauvegarder les profils MIDI maintenant**. Emporte le dossier `profiles` avec ta version portable. Il contient `MaschinePlus.kickmidi` et `LPD8.kickmidi`.
 
-**0.30.0 preview** manages the portable sample library directly in Browser, including pack import, filename sorting, rename, move and recoverable removal. / **La 0.30.0** gère la bibliothèque de samples depuis le Browser avec import de packs, tri par nom, renommage, déplacement et corbeille.
+## Dépannage
 
-| Area / Domaine | Current capabilities / Fonctions actuelles |
-|:--|:--|
-| **Pads & kits** | 16 pads, savable Programs and kits / Programs et kits sauvegardables |
-| **Patterns** | 8 independent patterns A–H, 1–4 bars / 8 patterns indépendants de 1 à 4 mesures |
-| **Playing & editing / Jeu et édition** | Pad, Keygroup, Keyboard, Chords, Pad Perform Progressions, Step, quantized REC, Events, List Edit |
-| **Sequencer / Séquenceur** | Graphical 16-track × 16-step grid / Grille graphique 16 pistes × 16 pas |
-| **Editing / Édition** | Copy, Paste, Duplicate, Clear for bars, patterns, pads and kits |
-| **Mixing / Mixage** | Track Mixer, Pad Mixer, mute, solo, dB meters / Vumètres en dB |
-| **Automation** | Level/Pan and per-step/per-pattern effects parameters, AUTO WRITE |
-| **Effects / Effets** | 4 inserts per pad, 31 Airwindows effects / 4 inserts par pad |
-| **Export** | Stereo 48 kHz / 24-bit WAV for active pattern / WAV du pattern actif |
-| **MIDI** | Maschine+ and LPD8 controller-oriented mappings / Mappings Maschine+ et LPD8 |
-| **Interface** | Customizable appearance and importable background / Apparence et fond personnalisables |
+| Symptôme | Vérification |
+| --- | --- |
+| Aucun son | Ouvre **SETTINGS → Sortie audio Windows…**, choisis ton périphérique, puis teste le premier pad du kit de démo. Vérifie **Master** et les mutes. |
+| Banque vide après une mise à jour | Vérifie que le dossier `samples` contenant tes WAV est au même niveau que le **nouveau** `KickLab.exe`. |
+| Maschine+ est visible mais les pads sont muets | Vérifie le mode **Shift + Channel/MIDI** et le port **Maschine Plus Virtual**. Dans **MIDI Control**, vérifie qu’un message apparaît quand tu appuies sur un pad. |
+| Un son est absent dans un projet ou dans un kit | Vérifie l’emplacement du WAV. Si tu as transféré ta bibliothèque, récupère tout le dossier `samples`, y compris les dossiers et fichiers de suivi. |
 
-**EN** — The port uses **AudIO / Windows WinMM**. Output and export are protected at **−1 dBFS**. The mixer distinguishes pad gain, track level, pre-master mix, pre-limiter level and final output.
+Pour les commandes avancées, les formats WAV pris en charge et les détails de fonctionnement, consulte le [guide détaillé de KICK](experiments/kicklab/README.md).
 
-**FR** — Le portage utilise **AudIO / Windows WinMM**. La sortie et l'export sont protégés à **−1 dBFS**. Le mixeur distingue le gain du pad, le niveau de piste, la somme pré-master, le niveau avant limiteur et la sortie finale.
+## État du portage
 
-## 06 // MIDI CONTROLLERS — MASCHINE+ & LPD8
+La 0.30.0 est une preview Windows standalone. Elle couvre le sampler, le séquenceur rythmique et mélodique, les Keygroups, l’arrangement Song, le Browser, le mixage, l’automation et l’export WAV. L’intégration du code d’origine continue, avec une validation progressive de l’audio et des contrôleurs sur Windows. Le format VST3 pour Ableton fait partie de la feuille de route. [Sources publiées par Music Tribe](https://github.com/MusicTribeOpenSource/0700-AAM)
 
-**EN** — The goal is to make the original KICK workflow practical on a PC using the controllers already available: **Maschine+** for the main pad-based surface, and **Akai LPD8** for eight A–H selection pads and eight direct macro knobs. KICK can also be used with a mouse and keyboard, without these controllers.
+## Compilation
 
-**FR** — L'objectif est de rendre le fonctionnement de KICK utilisable sur PC avec les contrôleurs déjà disponibles : **Maschine+** pour la surface principale à pads et **Akai LPD8** pour huit pads de sélection A–H et huit potentiomètres macro. KICK reste utilisable à la souris et au clavier, sans ces contrôleurs.
-
-| Controller / Contrôleur | Role / Rôle |
-|:--|:--|
-| **Native Instruments Maschine+** | Main pads, 16 Q-Links, buttons and two soft-key pages / Surface principale, pads, encodeurs et boutons |
-| **Akai LPD8** | 8 pads for A–H selection and 8 knobs for macros M1–M8 / Sélection A–H et 8 macros |
-| **Mouse & keyboard / Souris & clavier** | Standalone use without external hardware / Utilisation sans contrôleur |
-
-**EN — MIDI setup:** Put Maschine+ in controller mode (`Shift + Channel/MIDI`), preferably select **Maschine Plus Virtual** in the MIDI Control page, and keep the mappings in `profiles/MaschinePlus.kickmidi`. Connect LPD8 to the PC and configure its mapping in `profiles/LPD8.kickmidi`. MIDI behavior depends on the available Windows ports.
-
-**FR — Connexion MIDI :** Passer Maschine+ en mode contrôleur (`Shift + Channel/MIDI`), sélectionner de préférence **Maschine Plus Virtual** dans la page MIDI Control et conserver le mapping dans `profiles/MaschinePlus.kickmidi`. Brancher le LPD8 au PC et utiliser son profil `profiles/LPD8.kickmidi`. Le fonctionnement dépend des ports MIDI disponibles sous Windows.
-
-## 07 // ROADMAP — FEUILLE DE ROUTE
-
-**Public preview ≠ stable release. / Preview publique ≠ version stable.**
-
-- [x] Windows standalone port usable with mouse and keyboard / Portage Windows utilisable à la souris et au clavier
-- [x] Public test build 0.30.0 / Version de test 0.30.0
-- [x] Maschine+ and LPD8 mapping workflow documented / Mappings Maschine+ et LPD8 documentés
-- [ ] Complete and stabilize the original KICK port / Finaliser et fiabiliser le portage de KICK
-- [ ] Rebuild and refine the drum-machine sequencer / Reconstruire et améliorer le séquenceur de boîte à rythmes
-- [ ] Validate timing, editing, MIDI mapping and real-world performance / Valider le timing, l'édition, le MIDI et le fonctionnement en conditions réelles
-- [ ] Extend the sequencer and progressively evolve toward a groovebox / Étendre le séquenceur et évoluer progressivement vers une groovebox
-- [ ] Investigate a separate VST3 / Ableton workflow / Étudier un format VST3 distinct pour Ableton
-- [ ] Publish alpha, then beta, only after appropriate validation / Publier les versions alpha puis bêta après validation
-
-## 08 // SOURCE TREE — ARBORESCENCE
-
-| Path / Chemin | Description |
-|:--|:--|
-| [`experiments/kicklab/`](experiments/kicklab/) | Active Windows application & documentation / Application Windows active et documentation |
-| [`upstream/0700-AAM/`](upstream/0700-AAM/) | Original Music Tribe source reference / Sources originales de référence |
-| [`port/`](port/) | Port adapters and research / Adaptateurs et recherches de portage |
-| [`docs/`](docs/) | Analyses and documentation / Analyses et documentation |
-| [`.github/workflows/`](.github/workflows/) | Automated Windows builds & tests / Compilations et tests automatisés |
-
-**EN** — The `main` branch is the public project base. GitHub Actions files are build/test artifacts; public downloads are under **Releases**.
-
-**FR** — La branche `main` est la base publique du projet. Les fichiers GitHub Actions sont des artefacts de compilation et de test ; les téléchargements publics sont dans **Releases**.
-
-## 09 // BUILD FROM SOURCE — COMPILATION
-
-**EN** — On Windows, use Visual Studio 2022 with CMake and the required C++ components.
-
-**FR** — Sous Windows, utiliser Visual Studio 2022 avec CMake et les composants C++ nécessaires.
+Utilise **Visual Studio 2022** avec la charge de travail **Développement Desktop en C++** et **CMake**. Exécute ces commandes depuis la racine du dépôt.
 
 ```powershell
 cmake -S . -B build -A x64
@@ -173,20 +153,28 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Expected executable / Exécutable attendu : `build/incremental-port/Release/KickLab.exe`.
+L’exécutable de la build Release se trouve dans `build/incremental-port/Release/KickLab.exe`.
 
-## 10 // LICENCE & DISCLAIMER — LICENCE ET AVERTISSEMENT
+| Dossier | Contenu |
+| --- | --- |
+| [`experiments/kicklab/`](experiments/kicklab/) | Portage Windows, interface, moteur, tests et guide détaillé |
+| [`upstream/0700-AAM/`](upstream/0700-AAM/) | Sources de référence de KICK |
+| [`port/`](port/) | Travail de portage incrémental |
+| [`docs/`](docs/) | Documentation de développement |
+| [`.github/workflows/`](.github/workflows/) | Builds et publication GitHub Actions |
 
-**EN** — This independent community port is based on open source code published by **Music Tribe**, under **AGPL-3.0-or-later**. Third-party components, including **Airwindows** and **AudioFile**, retain their own licences. KICK, Behringer, Music Tribe, Native Instruments and Maschine are trademarks of their respective owners. ANKS Labs is **not affiliated with or endorsed by these manufacturers**; this is not an official Behringer release.
+## English quick start
 
-**FR** — Ce portage communautaire indépendant repose sur des sources ouvertes publiées par **Music Tribe**, sous licence **AGPL-3.0-or-later**. Les composants tiers, notamment **Airwindows** et **AudioFile**, conservent leurs licences respectives. KICK, Behringer, Music Tribe, Native Instruments et Maschine sont des marques de leurs propriétaires. ANKS Labs **n'est ni affilié à ces fabricants ni approuvé par eux** ; ce projet n'est pas une version officielle de Behringer.
+KICK is a portable Windows x64 drum sampler and sequencer based on the published Behringer KICK source. It supports mouse, keyboard and MIDI control. [Download the current Windows preview](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.30.0-preview).
 
----
+1. Extract the ZIP and open **KickLab.exe**. Keep **demo-kit** beside the executable.
+2. Select **A**, open **SÉQ** and click steps **1, 5, 9 and 13** on the first row. Press **PLAY** to hear the pattern.
+3. Keep your WAV library in **samples** beside the executable. Select a destination pad and double-click a WAV in **BROWSER** to load it. Use **Gérer** for imports, renames, moves and trash.
+4. Open **FILE → Enregistrer** to save a project, or **FILE → Exporter le pattern actif en WAV…** to render one loop of the active pattern.
+5. For Maschine+, enter MIDI mode with **Shift + Channel/MIDI** and choose **Maschine Plus Virtual** under **SETTINGS → Entrées MIDI / contrôleurs…**. Keep the **profiles** folder with your portable setup.
 
-<div align="center">
+## Licence
 
-**ANKS LABS // EXPERIMENTAL AUDIO DEVELOPMENT**
+Le portage KICK est distribué sous **AGPL-3.0-or-later**. Les composants tiers Airwindows et AudioFile conservent leurs licences MIT. [Texte de la licence](experiments/kicklab/source/LICENSE) · [Mentions tierces](experiments/kicklab/NOTICES.txt)
 
-[![ANKS LABS](https://img.shields.io/badge/ANKS_LABS-VIEW_PROFILE-19B9FF?style=for-the-badge&labelColor=10151E)](https://github.com/olivershadd-star)
-
-</div>
+Projet communautaire indépendant maintenu par [ANKS Labs](https://github.com/olivershadd-star). Behringer, Music Tribe, Native Instruments, Maschine, Akai et Ableton sont les marques de leurs détenteurs respectifs.
