@@ -148,6 +148,7 @@ struct SequenceData {
     // independently reusable Program referenced here.
     int program=0;
     int bars=1;
+    int swing=50;
     PerformanceMode mode=PerformanceMode::Drum;
     int sourcePad=12;
     int rootNote=48;
@@ -282,6 +283,7 @@ public:
     void selectSequence(int sequence);
     void queueSequence(int sequence);
     void copySequence(int source,int destination);
+    bool createDrumVariation(int source,int destination,int track,int fillsPerBar,unsigned seed);
     // Copy one complete 16-step bar, including all drum tracks, melodic notes
     // and their Events metadata.  Programs/kits remain independent.
     bool copyBar(int sourceSequence,int sourceBar,int destinationSequence,int destinationBar);
@@ -299,6 +301,7 @@ public:
     void resetProgramPadColors();
     void setProgramColorModes(EmptyPadColorMode emptyMode,PadOffColorMode offMode,PadOnColorMode onMode);
     void setSequenceBars(int bars);
+    void setSequenceSwing(int swing);
     void setViewBar(int bar);
     void setGroup(int group);
     void setPerformanceMode(PerformanceMode mode);
@@ -337,9 +340,9 @@ public:
     void setTempo(double); void setVolume(double);
     void setNoteRepeat(bool enabled,bool arpeggiator=false);
     void setRepeatDivision(int division);
-    void setRepeatVoice(int pad,int semitones,bool held);
+    void setRepeatVoice(int pad,int semitones,bool held,int velocity=127);
     void holdArpeggioNote(int sourcePad,int note,bool held);
-    uint64_t holdArpeggioNotes(int sourcePad,const MelodyNotes& notes);
+    uint64_t holdArpeggioNotes(int sourcePad,const MelodyNotes& notes,int velocity=127);
     void releaseArpeggioNotes(const MelodyNotes& notes,uint64_t generation);
     Snapshot snapshot();
     // Fill an existing object so the Windows paint path can keep the large

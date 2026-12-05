@@ -4,9 +4,9 @@
 
 Portage communautaire indépendant à partir du code source de Behringer KICK (Music Tribe). La version portable propose seize pads, deux écrans contextuels et huit potentiomètres. La souris et le clavier donnent accès à la surface, avec prise en charge de Maschine+, de l’Akai LPD8 et d’un clavier MIDI.
 
-**Windows 10/11 x64 · Version 0.30.0 Preview · Sans installation**
+**Windows 10/11 x64 · Version 0.31.0 Preview · Sans installation**
 
-[**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v0.30.0-preview/KickLab-Windows-x64-0.30.0-preview.zip) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-0.30.0-Mode-emploi-FR.pdf) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.30.0-preview) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
+[**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v0.31.0-preview/KickLab-Windows-x64-0.31.0-preview.zip) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-0.31.0-Mode-emploi-FR.pdf) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.31.0-preview) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
 ## Sommaire
 
@@ -32,12 +32,15 @@ Portage communautaire indépendant à partir du code source de Behringer KICK (M
 
 ## Commandes de la surface
 
-![Interface de KICK 0.30.0 avec deux écrans, huit potentiomètres, seize pads et la colonne ANKS Labs](experiments/kicklab/APERCU-MASCHINE-PLUS.png)
+![Interface de KICK 0.31.0 avec deux écrans, huit potentiomètres, seize pads et la colonne ANKS Labs](experiments/kicklab/APERCU-MASCHINE-PLUS.png)
 
-*Capture du build Windows public de KICK 0.30.0 Preview.*
+*Capture du build Windows de KICK 0.31.0 Preview.*
 
 | Commande | Fonction |
 | --- | --- |
+| **MIDI CONTROL** | Ouvre les entrées et l’apprentissage MIDI. Sur Maschine+, le bouton physique correspondant est **Channel / MIDI**. |
+| **PROGRAM MANAGER / SONG EDITOR** | Ouvrent les Programs et l’arrangement. Sur Maschine+, les boutons correspondants sont **Plug-in / Instance** et **Ideas / Song**. |
+| **MACROS / AUTO** | Assigne et pilote M1–M8. Utilise AUTO pendant la lecture pour écrire les mouvements sur le pattern actif. |
 | **MENU** | Ramène les deux écrans au menu principal. |
 | **Écrans A et B** | Clique sur un écran pour le cibler. Les touches **1–8** au-dessus des écrans exécutent les actions de la page affichée. |
 | **P1–P4 / P5–P8** | Règlent les paramètres affichés sur A et B. Glisse verticalement sur un potentiomètre ou utilise la molette au-dessus. |
@@ -79,22 +82,23 @@ Ouvre **Gérer** dans le Browser ou fais un clic droit sur une ligne.
 ### Éditer une mesure
 
 - **SÉQ** affiche une mesure de seize pas sur seize lignes. En mode Drum, chaque ligne correspond à un pad. Clique sur une cellule pour ajouter ou retirer un événement. Les boutons **1–4** règlent la longueur et **< BAR >** change la mesure affichée.
-- En **STEP**, les seize pads représentent les pas de la mesure choisie pour la piste active. Fais **SELECT + pad** pour changer de piste et utilise **BAR 1–4** dans les raccourcis à droite des pads pour choisir la mesure à éditer. Tu peux continuer à éditer cette mesure pendant que le transport avance. **FOLLOW** permet de suivre le défilement de la lecture si tu le souhaites.
+- En **STEP**, clique sur un pas actif de l’écran B. **P5–P8** règlent directement vélocité, probabilité, ratchet et durée. Clic droit ou **Entrée** bascule le pas sélectionné. Les seize pads représentent les pas de la mesure choisie pour la piste active. Fais **SELECT + pad** pour changer de piste et utilise **BAR 1–4** dans les raccourcis à droite des pads pour choisir la mesure à éditer. Tu peux continuer à éditer cette mesure pendant que le transport avance. **FOLLOW** permet de suivre le défilement de la lecture si tu le souhaites.
 - Pour recopier une mesure, sélectionne-la et appuie sur **COPY BAR**. Choisis la mesure de destination, puis appuie sur **PASTE BAR**. **DUP NEXT** la duplique sur la mesure suivante.
 
 ### Jouer et enregistrer
 
 1. En **PAD MODE**, joue les sons de ton kit. Pour une mélodie, sélectionne le pad source, puis passe en **KEYBOARD**. Pour les accords, ouvre **CHORDS** et choisis **LIBRE**, **DEGRÉS** ou **PROGRESSIONS**.
 2. Choisis la quantification avec **FOLLOW / Grid**. Les résolutions d’enregistrement sont **1/4**, **1/8** et **1/16**.
-3. Arme **REC**, lance **PLAY**, puis joue à la souris, sur les pads, au clavier de l’ordinateur ou au clavier MIDI. L’enregistrement capte la vélocité MIDI et la durée des notes mélodiques. Coupe **NOTE REPEAT / Arp** si tu veux enregistrer les accords joués ensemble.
+3. Arme **REC**, lance **PLAY**, puis joue à la souris, sur les pads, au clavier de l’ordinateur ou au clavier MIDI. L’enregistrement capte la vélocité MIDI et la durée des notes mélodiques. Coupe **NOTE REPEAT / Arp** si tu veux enregistrer les accords joués ensemble. Sa page permet de choisir **1/4**, **1/8**, **1/16** ou **1/32** indépendamment de la grille REC.
 4. Affine une note avec **EVENTS** pour régler vélocité, durée, probabilité ou répétitions (*ratchet*). **Shift + EVENTS** ouvre **List Edit**, où chaque note peut être éditée séparément.
 
 ## Patterns, kits et arrangement
 
 - **Un pattern** contient les événements, la longueur et l’automation de la séquence. **Un Program** contient les samples et réglages des pads. Chaque pattern a son Program assigné et plusieurs patterns peuvent utiliser le même Program.
-- Pour créer une variation, sélectionne le pattern source, appuie sur **DUPLICATE**, puis choisis la destination **A–H**. Le Program déjà assigné à la destination est conservé. Pour dupliquer ou assigner un Program, ouvre **PLUG-IN / Instance**.
+- Pour créer une variation, sélectionne le pattern source, appuie sur **DUPLICATE**, puis choisis la destination **A–H**. Le Program déjà assigné à la destination est conservé. Pour dupliquer ou assigner un Program, ouvre **PROGRAM MANAGER**.
+- Pour créer une variation de batterie, ouvre **VARIATION**, choisis une destination, une piste et un nombre de coups supplémentaires, puis génère la copie. Le pattern source est préservé. **SWING** règle le décalage sur le pattern.
 - Pour changer de pattern en rythme, utilise **Next Sequence**. Pendant la lecture, le choix est mis en attente jusqu’à la fin de la boucle en cours.
-- Pour construire un morceau, ouvre **Song Editor** via **IDEAS / Song**. Attribue une séquence et un nombre de répétitions à chaque ligne, puis lance **Lire**. Un arrangement peut contenir jusqu’à 32 lignes.
+- Pour construire un morceau, ouvre **Song Editor** via **SONG EDITOR**. Attribue une séquence et un nombre de répétitions à chaque ligne, puis lance **Lire**. Un arrangement peut contenir jusqu’à 32 lignes.
 
 ## Édition du son, effets et mixage
 
@@ -123,8 +127,8 @@ Les projets et kits référencent les WAV sur le disque. Garde les fichiers audi
 ## Configuration MIDI
 
 1. **Maschine+** — Branche le contrôleur au PC et active le mode MIDI avec **Shift + Channel/MIDI**. Dans **SETTINGS → Entrées MIDI / contrôleurs…**, choisis **Maschine Plus Virtual** si Windows affiche les ports **MIDI** et **Virtual**.
-2. **Assigner des commandes** — Ouvre **MIDI Control** avec **Shift + CHANNEL**. Clique sur la commande à apprendre, puis actionne le bouton, le potentiomètre ou le pad matériel. Les deux pages de potentiomètres et les huit pages de pads peuvent être apprises. Sur Maschine+, les boutons A–H changent la page de notes du contrôleur. Pour choisir les patterns KICK, utilise les boutons de l’interface ou une commande MIDI apprise.
-3. **LPD8** — Branche-le au PC ou à un hub relié au PC. Apprends les huit pads depuis les boutons **A–H** de la colonne droite par clic droit. Pour une macro **M1–M8**, règle d’abord le paramètre FX voulu, puis fais un clic droit sur la macro pour le lier. **Shift + clic droit** lance son apprentissage MIDI.
+2. **Assigner des commandes** — Ouvre directement **MIDI CONTROL**. Clique sur la commande à apprendre, puis actionne le bouton, le potentiomètre ou le pad matériel. Les deux pages de potentiomètres et les huit pages de pads peuvent être apprises. Sur Maschine+, les boutons A–H changent la page de notes du contrôleur. Pour choisir les patterns KICK, utilise les boutons de l’interface ou une commande MIDI apprise.
+3. **LPD8** — Branche-le au PC ou à un hub relié au PC. Apprends les huit pads depuis les boutons **A–H** de la colonne droite par clic droit. Règle d’abord le paramètre FX voulu. Dans **MACROS**, sélectionne **M1–M8** puis **LIER FX**. Utilise **MIDI LEARN** pour lier un potentiomètre physique. Pour écrire les mouvements, lance la lecture, active **AUTO** et tourne la macro.
 4. **Clavier MIDI** — Branche le MPK Mini au PC ou au hub. Sélectionne un pad source en **KEYBOARD** ou un Program **Keygroup** pour jouer les notes reçues.
 5. **Conserver les assignations** — Dans **SETTINGS**, utilise **Sauvegarder les profils MIDI maintenant**. Emporte le dossier `profiles` avec ta version portable. Il contient `MaschinePlus.kickmidi` et `LPD8.kickmidi`.
 
@@ -141,7 +145,7 @@ Pour les commandes avancées, les formats WAV pris en charge et les détails de 
 
 ## État du portage
 
-La 0.30.0 est une preview Windows standalone. Elle couvre le sampler, le séquenceur rythmique et mélodique, les Keygroups, l’arrangement Song, le Browser, le mixage, l’automation et l’export WAV. L’intégration du code d’origine continue, avec une validation progressive de l’audio et des contrôleurs sur Windows. Le format VST3 pour Ableton fait partie de la feuille de route. [Sources publiées par Music Tribe](https://github.com/MusicTribeOpenSource/0700-AAM)
+La 0.31.0 est une preview Windows standalone. Le bouton **LOCK** reste réservé. Elle couvre le sampler, le séquenceur rythmique et mélodique, les Keygroups, l’arrangement Song, le Browser, le mixage, l’automation et l’export WAV. L’intégration du code d’origine continue, avec une validation progressive de l’audio et des contrôleurs sur Windows. Le format VST3 pour Ableton fait partie de la feuille de route. [Sources publiées par Music Tribe](https://github.com/MusicTribeOpenSource/0700-AAM)
 
 ## Compilation
 
@@ -165,7 +169,7 @@ L’exécutable de la build Release se trouve dans `build/incremental-port/Relea
 
 ## English quick start
 
-KICK is a portable Windows x64 drum sampler and sequencer based on the published Behringer KICK source. It supports mouse, keyboard and MIDI control. [Download the current Windows preview](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.30.0-preview).
+KICK is a portable Windows x64 drum sampler and sequencer based on the published Behringer KICK source. It supports mouse, keyboard and MIDI control. [Download the current Windows preview](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.31.0-preview).
 
 1. Extract the ZIP and open **KickLab.exe**. Keep **demo-kit** beside the executable.
 2. Select **A**, open **SÉQ** and click steps **1, 5, 9 and 13** on the first row. Press **PLAY** to hear the pattern.

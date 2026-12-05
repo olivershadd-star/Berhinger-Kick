@@ -6,7 +6,7 @@ on:
       version:
         description: Version to build and publish
         required: true
-        default: 0.30.0
+        default: 0.31.0
 
 permissions:
   contents: write
@@ -46,6 +46,7 @@ jobs:
           Copy-Item demo-kit/*.wav "$folder/demo-kit/"
           Copy-Item profiles/README.txt "$folder/profiles/"
           Copy-Item README.md,LIRE-MOI.html,NOTICES.txt,RESULTATS.txt,APERCU-MASCHINE-PLUS.png "$folder/"
+          Copy-Item "../../docs/KICK-$version-Mode-emploi-FR.pdf" "$folder/"
           Copy-Item source/LICENSE "$folder/LICENSE"
           Compress-Archive -Path $folder -DestinationPath "dist/KickLab-Windows-x64-$version-preview.zip" -Force
 
@@ -62,6 +63,13 @@ jobs:
             This preview rebuilds the Windows surface around the Maschine+ layout
             while retaining the stable AudIO engine, dual KICK screens, Pad
             Edit, ADSR, four insert slots and 31 Airwindows effects.
+
+            Version 0.31.0 adds direct MIDI Control, a dedicated macro
+            assignment page and macro automation from mouse or LPD8. Edit
+            step velocity, probability, ratchet and length on screen B. Note
+            Repeat and Arp have their own division. Swing, Fixed Velocity and
+            drum pattern variations have dedicated pages. The French PDF
+            manual is included in the portable ZIP.
 
             Version 0.30.0 manages the sample library from Browser. It adds
             copying a pack with subfolders, optional filename-based sorting,
@@ -284,4 +292,6 @@ jobs:
             variation editing.
 
             Extract the complete ZIP before launching KickLab.exe.
-          files: experiments/kicklab/dist/KickLab-Windows-x64-${{ inputs.version }}-preview.zip
+          files: |
+            experiments/kicklab/dist/KickLab-Windows-x64-${{ inputs.version }}-preview.zip
+            docs/KICK-${{ inputs.version }}-Mode-emploi-FR.pdf

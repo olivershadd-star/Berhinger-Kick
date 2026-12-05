@@ -4,6 +4,8 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
+La version 0.31.0 donne un accès direct à **MIDI CONTROL**, clarifie **PROGRAM MANAGER** et **SONG EDITOR**, et ajoute des pages dédiées pour **MACROS**, **NOTE REPEAT**, **FIXED VEL**, **SWING** et **VARIATION**. Dans STEP, sélectionne un pas sur l’écran B et règle vélocité, probabilité, ratchet et durée avec P5–P8. Les patterns avec du swing sont sauvegardés au format KICKLAB 20. **LOCK** reste réservé.
+
 La version 0.30.0 ajoute **Gérer** au Browser. Tu peux y importer, classer, renommer, déplacer et retirer des WAV dans ta bibliothèque portable.
 
 La version 0.29.0 ajoute **Degrés** et **Progressions** à **CHORDS**. Chaque pattern garde sa tonalité, sa gamme et le choix triade ou septième.
@@ -16,17 +18,17 @@ La version 0.26.0 enregistre la durée des notes jouées en **Keyboard** ou sur 
 
 La version 0.22.0 termine le lot d’édition **Step/Maschine** : les deux écrans affichent la piste, la mesure d’édition fixe, la tête de lecture et les 16 steps ; Bar 1–4, Follow, Track −/+, Copy/Paste/Duplicate/Clear Bar restent disponibles pendant Play. Les neuf emplacements vides deviennent 18 raccourcis contextuels pour Step, Pad/Kit, Pattern et Mixer. KICKMIDI 6 conserve le comportement Toggle/Gate, les Q-Links absolus travaillent par pas précis, et seule la page de pads active pilote KICK. Le Track Mixer distingue maintenant le gain du pad du niveau de piste et remet ses crêtes à zéro après un changement de gain.
 
-[Télécharger le mode d’emploi de KICK 0.30.0 en PDF](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-0.30.0-Mode-emploi-FR.pdf)
+[Télécharger le mode d’emploi de KICK 0.31.0 en PDF](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-0.31.0-Mode-emploi-FR.pdf)
 
-![Capture de la surface du build Windows public de KICK 0.30.0 Preview](APERCU-MASCHINE-PLUS.png)
+![Capture de la surface du build Windows de KICK 0.31.0 Preview](APERCU-MASCHINE-PLUS.png)
 
 ## Pour essayer
 
 1. Extraire entièrement le ZIP dans un dossier accessible en écriture.
 2. Ouvrir **KickLab.exe**, en gardant le dossier **demo-kit** à côté. Les dossiers externes **samples** et **kits/User** sont créés automatiquement.
 3. Les boutons **A–H** sélectionnent huit patterns indépendants. Au premier lancement, chacun référence son Drum Program A–H ; A contient le kit de démonstration et B–H commencent vides. Un clic droit sur un pad charge un WAV dans le Program du pattern actif.
-4. **PAD MODE** joue les seize samples. Le dernier pad joué devient automatiquement la piste lorsque l'on passe sur **STEP**. Les touches Soft de l’écran A choisissent Bar 1–4 ; celles de B choisissent la piste, Events ou Follow. Les 18 raccourcis à droite proposent aussi Copy/Paste/Duplicate/Clear Bar. **KEYBOARD** répartit le sample sélectionné sur seize hauteurs. **CHORDS** ouvre les triades libres, les accords de gamme et les progressions. **NOTE REPEAT / Arp** active et coupe l’arpège en mode mélodique, et **FOLLOW / Grid** choisit 1/4, 1/8 ou 1/16. `Select + pad` ou `Shift + pad` choisit explicitement une piste Step.
-5. **PLUG-IN / Instance** ouvre le **Program Manager** : seize Programs sur les deux écrans, assignables au pattern courant. **PERFORM / FX** affiche les inserts. Choisir un slot et régler ses paramètres avec P1–P4 ou P5–P8. Les flèches `<` et `>` changent de page.
+4. **PAD MODE** joue les seize samples. Le dernier pad joué devient automatiquement la piste lorsque l'on passe sur **STEP**. Les touches Soft de l’écran A choisissent Bar 1–4 ; celles de B choisissent la piste, Events ou Follow. Les 18 raccourcis à droite proposent aussi Copy/Paste/Duplicate/Clear Bar. **KEYBOARD** répartit le sample sélectionné sur seize hauteurs. **CHORDS** ouvre les triades libres, les accords de gamme et les progressions. **NOTE REPEAT / Arp** active le jeu répété et ouvre les divisions 1/4, 1/8, 1/16 ou 1/32. **FOLLOW / Grid** choisit séparément 1/4, 1/8 ou 1/16 pour REC. `Select + pad` ou `Shift + pad` choisit explicitement une piste Step.
+5. **PROGRAM MANAGER** ouvre le **Program Manager** : seize Programs sur les deux écrans, assignables au pattern courant. **PERFORM / FX** affiche les inserts. Choisir un slot et régler ses paramètres avec P1–P4 ou P5–P8. Les flèches `<` et `>` changent de page.
 6. **SAMPLING** ouvre l'éditeur détaillé. **PITCH / PAD EDIT** ouvre cinq pages : Sample, ADSR, Loop Sync, Drum et Layers. Sur Layers, P1 choisit L1–L4, P2/P3 règlent la plage de vélocité, P4 active Reverse ; un clic droit sur la barre d'écoute charge le WAV de cette couche. **BROWSER** parcourt toute l'arborescence du dossier `samples`.
 7. Armer **REC**, lancer **PLAY**, puis jouer les pads. **FOLLOW / Grid** choisit la correction à l'enregistrement : 1/4, 1/8 ou 1/16. **4 Sequences** sélectionne une séquence ; **8 Songs** construit l'arrangement.
 8. **MIXER** ouvre le Track Mixer du pattern : les deux pages physiques commandent les pistes 1–8 et 9–16. Haut/bas choisit Level ou Pan ; **SOLO** ou **MUTE**, puis un pad, applique l'état à cette piste. Shift + touche Soft arme la piste. **Shift + MIXER** ouvre le Pad Mixer du Program ; haut/bas choisit Level/Pan, les flèches de page passent de 1–8 à 9–16 et un clic droit coupe le pad. **Shift + MUTE** ouvre les seize Pad Mutes KICK.
@@ -81,7 +83,7 @@ L'import direct d'un WAV valide remet les réglages du pad à zéro et conserve 
 
 ## Programs et patterns
 
-- **PLUG-IN / Instance** ouvre seize slots de Programs répartis sur les deux écrans. L'encodeur, les flèches, la souris et Enter fonctionnent sans contrôleur obligatoire.
+- **PROGRAM MANAGER** ouvre seize slots de Programs répartis sur les deux écrans. L'encodeur, les flèches, la souris et Enter fonctionnent sans contrôleur obligatoire.
 - **Assigner** relie le Program sélectionné au pattern courant. Plusieurs patterns peuvent donc partager exactement le même kit et les mêmes réglages de pads.
 - **Nouveau** crée un Drum Program vide et l'assigne au pattern. **Dupliquer** copie les seize samples et réglages vers un nouveau Program. **Supprimer** refuse toute suppression si un pattern le référence encore.
 - Copier un pattern avec **Duplicate**, puis A–H, copie seulement ses événements et réglages de séquence. Le Program déjà assigné à la destination est conservé ; c'est la distinction essentielle entre une variation de pattern et une copie de kit.
@@ -90,7 +92,7 @@ L'import direct d'un WAV valide remet les réglages du pad à zéro et conserve 
 
 ## Créer un instrument Keygroup
 
-1. Sur le pattern voulu, ouvre **PLUG-IN / Instance** et appuie sur **NOUV. KEYGROUP** au-dessus de l’écran B. Le nouveau Program est assigné au pattern. Si le transport tourne, attends la fin de la boucle puis ouvre **PAD EDIT**.
+1. Sur le pattern voulu, ouvre **PROGRAM MANAGER** et appuie sur **NOUV. KEYGROUP** au-dessus de l’écran B. Le nouveau Program est assigné au pattern. Si le transport tourne, attends la fin de la boucle puis ouvre **PAD EDIT**.
 2. Sur l’écran A, **P1** sélectionne la zone, **P2** règle la note d’origine du WAV, **P3** la note basse et **P4** la note haute. **CHARGER WAV** importe la première couche. **BROWSER** ouvre la bibliothèque dans l’écran B. Reviens à l’éditeur avec Échap.
 3. L’écran B règle les quatre couches de la zone. **P5** choisit la couche, **P6–P7** règlent la vélocité et **P8** règle Reverse. **WAV COUCHE** charge le WAV de la couche sélectionnée.
 4. Joue avec **Keyboard**, les pads de Maschine+ ou le clavier MIDI dédié. Dans une plage commune, l’instrument choisit la zone chargée dont la note d’origine est la plus proche. La zone de plus petit numéro est prioritaire en cas d’égalité. Une note hors plage reste silencieuse.
@@ -112,7 +114,7 @@ L'import direct d'un WAV valide remet les réglages du pad à zéro et conserve 
 - **REC** arme l'enregistrement. Une fois PLAY actif, chaque pad joué est écrit sur la séquence courante. FOLLOW / Grid alterne entre 1/4, 1/8 et 1/16 ; l'enregistrement rythmique et mélodique utilise exactement la même grille que Step. STOP coupe le transport et désarme REC.
 - **EVENTS** ouvre les propriétés du step sélectionné. Les seize pads choisissent le step sans le supprimer ; gauche/droite ou la rotation 4D avancent et reculent. **P1 Velocity** règle 1–127, **P2 Probability** 0–100 %, **P3 Ratchet** ×1–×8 et **P4 Length** 1–16 steps. Enter bascule l'événement. Les valeurs s'appliquent aussi aux notes Keyboard, et REC capture la vélocité MIDI réelle.
 - **List Edit** reprend la table de notes du firmware KICK : événements triés par Time, Pad/Note, Length, Velocity, Probability et Ratchet. Un événement peut être déplacé vers un autre step ou un autre pad/note en conservant ses données. Une destination déjà occupée est protégée. Le menu 5 et Shift + EVENTS ouvrent cette vue sans modifier le mode de lecture du pattern.
-- **NOTE REPEAT / Arp** répète le pad Drum tenu ou parcourt les notes MIDI maintenues en Keyboard. La répétition est calculée dans le moteur audio à 1/4, 1/8 ou 1/16 et ne dépend pas du rafraîchissement graphique. **CHORDS** peut utiliser le même arpégiateur avec les accords des pads.
+- **NOTE REPEAT / Arp** répète le pad Drum tenu ou parcourt les notes MIDI maintenues en Keyboard. La répétition est calculée dans le moteur audio à 1/4, 1/8, 1/16 ou 1/32 et ne dépend pas du rafraîchissement graphique. **CHORDS** peut utiliser le même arpégiateur avec les accords des pads.
 - **Pad Notes** reprend la logique Pad Perform publiée dans KICK : modes chromatique, gamme majeure et gamme mineure, sample source et note racine. Un clic de pad, une touche AZERTY ou une note MIDI joue le sample source à une hauteur différente pour un Drum Program ou les zones du Keygroup actif. La transposition change aussi la durée, sans time-stretch.
 - **Next Sequence** affecte les séquences 1–16 aux pads. À l'arrêt, le choix est immédiat ; pendant la lecture, la nouvelle séquence est mise en attente jusqu'à la fin complète de la séquence courante.
 - **Song Editor** enchaîne jusqu'à 32 étapes, chacune composée d'une séquence et de 1 à 128 répétitions. `Lire` lance l'arrangement et s'arrête à sa fin.
@@ -152,7 +154,7 @@ L'élément **Browser** suit maintenant l'arborescence réelle. Haut/bas ou la r
 
 **FILE → Exporter le pattern actif en WAV** rend exactement une boucle du pattern sélectionné avec son Program, à son tempo et sa longueur de une à quatre mesures. L'export est stéréo PCM 24 bits à 48 kHz et passe par le véritable moteur : pitch, enveloppes, niveaux, panoramiques, mutes/solos, Master et quatre inserts par pad sont inclus. Le transport est arrêté à la fin de l'export.
 
-KICK Lab ouvre les projets **KICKLAB 1–19** et les kits **KICKKIT 1–5**. Les réglages de la banque d’accords d’un pattern sont écrits en **KICKLAB 19**. Les Keygroups multisamples utilisent **KICKLAB 18** lorsqu’il n’y a pas de réglage d’accords, et **KICKKIT 5** dans les kits.
+KICK Lab ouvre les projets **KICKLAB 1–20** et les kits **KICKKIT 1–5**. Les réglages de la banque d’accords d’un pattern sont écrits en **KICKLAB 19**. Les Keygroups multisamples utilisent **KICKLAB 18** lorsqu’il n’y a pas de réglage d’accords, et **KICKKIT 5** dans les kits.
 
 ## Code réutilisé et adaptations
 

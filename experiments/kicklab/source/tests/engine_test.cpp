@@ -666,6 +666,42 @@ void testLibraryManagement(const std::filesystem::path& dir){
     check(state.edits[0].loopSync,"copying the primary pad WAV changed playback settings");
 }
 
+void testSwingAndVariation(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto file=(directory/"swung-variation.kicklab").u8string();
+    engine.toggle(2,0);
+    engine.setSequenceSwing(67);
+    check(!engine.createDrumVariation(0,0,2,2,41),"variation replaced source");
+    check(engine.createDrumVariation(0,1,2,2,41),"variation was not created");
+    {
+        const auto snapshot=engine.snapshot();
+        const auto& original=snapshot.sequences[0];
+        const auto& variation=snapshot.sequences[1];
+        check(std::count(original.drum[2].begin(),original.drum[2].end(),true)==1,"variation changed original notes");
+        check(std::count(variation.drum[2].begin(),variation.drum[2].end(),true)==3,"variation did not add two fills");
+        check(variation.drum[2][0]&&variation.program==original.program,"variation lost source kit or starting hit");
+        check(variation.swing==67,"variation lost the source swing");
+    }
+    check(engine.save(file,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(file,error),error.c_str());
+    check(engine.snapshot().sequences[1].swing==67,"swing was not restored");
+    engine.setTempo(120);
+    engine.setPlaying(true);
+    float output[Block*2]{};
+    int frame=0, stepOne=-1, stepTwo=-1;
+    while(stepTwo<0&&frame<Rate){
+        engine.render(output);
+        const auto snapshot=engine.snapshot();
+        if(snapshot.step==1&&stepOne<0)stepOne=frame;
+        if(snapshot.step==2)stepTwo=frame;
+        frame+=Block;
+    }
+    check(stepOne>=8000&&stepOne<8500,"swing did not delay the offbeat");
+    check(stepTwo>=12000&&stepTwo<12300,"swing changed the duration of a pair of steps");
+}
+
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -692,6 +728,7 @@ int main(int argc,char**argv){try{
     MidiPadBinding padBinding{0,12};check(padBinding.matches(0,12)&&!padBinding.matches(0,13)&&!padBinding.matches(1,12),"learned pad matching failed");
     auto dir=std::filesystem::absolute(argc>1?argv[1]:"test-output");std::filesystem::create_directories(dir);
     testSampleImport(dir);
+    testSwingAndVariation(dir);
     testSampleEditor(dir/"editor");
     testMelodicRecording(dir);
     testPolyphonicMelody(dir);
