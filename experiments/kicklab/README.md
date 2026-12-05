@@ -4,6 +4,8 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
+**La version 1.0.0** ajoute la source **PC** dans le Browser, 100 effets au total, les tranches WAV, la capture d’entrée, le Looper interne et l’export de l’arrangement Song. **TAP** règle le tempo et **RESTART** relance le pattern.
+
 La version 0.31.0 donne un accès direct à **MIDI CONTROL**, clarifie **PROGRAM MANAGER** et **SONG EDITOR**, et ajoute des pages dédiées pour **MACROS**, **NOTE REPEAT**, **FIXED VEL**, **SWING** et **VARIATION**. Dans STEP, sélectionne un pas sur l’écran B et règle vélocité, probabilité, ratchet et durée avec P5–P8. Les patterns avec du swing sont sauvegardés au format KICKLAB 20. **LOCK** reste réservé.
 
 La version 0.30.0 ajoute **Gérer** au Browser. Tu peux y importer, classer, renommer, déplacer et retirer des WAV dans ta bibliothèque portable.
@@ -18,9 +20,9 @@ La version 0.26.0 enregistre la durée des notes jouées en **Keyboard** ou sur 
 
 La version 0.22.0 termine le lot d’édition **Step/Maschine** : les deux écrans affichent la piste, la mesure d’édition fixe, la tête de lecture et les 16 steps ; Bar 1–4, Follow, Track −/+, Copy/Paste/Duplicate/Clear Bar restent disponibles pendant Play. Les neuf emplacements vides deviennent 18 raccourcis contextuels pour Step, Pad/Kit, Pattern et Mixer. KICKMIDI 6 conserve le comportement Toggle/Gate, les Q-Links absolus travaillent par pas précis, et seule la page de pads active pilote KICK. Le Track Mixer distingue maintenant le gain du pad du niveau de piste et remet ses crêtes à zéro après un changement de gain.
 
-[Télécharger le mode d’emploi de KICK 0.31.0 en PDF](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-0.31.0-Mode-emploi-FR.pdf)
+[Télécharger le mode d’emploi de KICK 1.0.0 en PDF](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-1.0.0-Mode-emploi-FR.pdf)
 
-![Capture de la surface du build Windows de KICK 0.31.0 Preview](APERCU-MASCHINE-PLUS.png)
+![Capture de la surface du build Windows de KICK 1.0.0](APERCU-MASCHINE-PLUS.png)
 
 ## Pour essayer
 
@@ -138,6 +140,10 @@ WAV PCM 16/24/32 bits, flottant 32 bits et WAV Extensible PCM/flottant, mono/st�
 
 **Bibliothèque / WAV** propose trois chemins : parcourir la bibliothèque locale, importer un WAV depuis un autre emplacement du PC, ou ouvrir directement le dossier dans l'Explorateur. Seul le dossier racine `samples` est créé ; ses catégories, packs et sous-dossiers appartiennent à l'utilisateur. Les samples d'usine Music Tribe ne font pas partie du dépôt public.
 
+### Parcourir un dossier du PC
+
+Ouvre **SOURCE → Choisir un dossier sur ce PC…** depuis le Browser. La navigation, la préécoute et le double-clic fonctionnent dans ce dossier. Le projet garde le chemin local du WAV. **SOURCE → Bibliothèque KICK (samples)** revient à la banque portable et aux commandes de gestion.
+
 ### Gérer la bibliothèque dans Kick
 
 - Ouvre **Browser → Gérer** ou fais un clic droit sur une ligne. Pour ajouter ta banque, utilise **Importer un dossier et ses sous-dossiers**. Kick recopie les WAV et leur arborescence dans le dossier affiché. Tu peux aussi remettre ton dossier `samples` à côté de l’exécutable pour retrouver son contenu.
@@ -155,6 +161,13 @@ L'élément **Browser** suit maintenant l'arborescence réelle. Haut/bas ou la r
 **FILE → Exporter le pattern actif en WAV** rend exactement une boucle du pattern sélectionné avec son Program, à son tempo et sa longueur de une à quatre mesures. L'export est stéréo PCM 24 bits à 48 kHz et passe par le véritable moteur : pitch, enveloppes, niveaux, panoramiques, mutes/solos, Master et quatre inserts par pad sont inclus. Le transport est arrêté à la fin de l'export.
 
 KICK Lab ouvre les projets **KICKLAB 1–20** et les kits **KICKKIT 1–5**. Les réglages de la banque d’accords d’un pattern sont écrits en **KICKLAB 19**. Les Keygroups multisamples utilisent **KICKLAB 18** lorsqu’il n’y a pas de réglage d’accords, et **KICKKIT 5** dans les kits.
+
+### Sampler, Looper et Song
+
+- **Sampler** dans le menu KICK choisit une entrée audio Windows et enregistre jusqu’à 60 secondes. Après l’arrêt, **Sauver WAV** et **Charger pad** créent un WAV dans `samples/Enregistrements`.
+- **Looper** capture une à quatre mesures du mix au prochain début de mesure. Le premier potentiomètre règle la durée. **Overdub** ajoute une nouvelle prise au fichier en mémoire au même tempo. **Reverse** inverse le WAV à la sauvegarde.
+- Dans l’éditeur, **Découper en tranches** écrit 4, 8 ou 16 régions égales entre les marqueurs sous `samples/Editions/Tranches`. Le WAV assigné au pad reste disponible.
+- **FILE → Exporter l’arrangement Song en WAV…** produit les séquences et répétitions de Song, en stéréo PCM 24 bits à 48 kHz.
 
 ## Code réutilisé et adaptations
 
@@ -194,7 +207,7 @@ ctest --test-dir build -C Release --output-on-failure
 
 Avec MinGW-w64 : choisir le générateur `MinGW Makefiles` et `CMAKE_BUILD_TYPE=Release`. Pour tester le moteur sous Linux, omettre `-A x64` et utiliser `cmake --build build` puis `ctest --test-dir build --output-on-failure`.
 
-Les vérifications audio couvrent la lecture WAV, Reverse, les quatre couches Velocity/Cycle, les trois modes de déclenchement, Choke, Color Editor, Events et List Edit, Track Automation et FX Automation, la découpe, le choix des zones et couches Keygroup, les progressions, les accords et les durées par note, Pad Perform, ADSR, les trente et un effets, les quatre inserts, Next Sequence, Song, la séparation Program/Pattern, Pad Mixer/Mutes, KICKLAB 16–19/KICKKIT 4–5 et leurs migrations, le mixage, la remise en file des buffers et la continuité sous activité graphique. Les tests automatisés ne remplacent pas un essai avec la carte son et les contrôleurs MIDI de l'utilisateur.
+Les vérifications audio couvrent la lecture WAV, Reverse, les quatre couches Velocity/Cycle, les trois modes de déclenchement, Choke, Color Editor, Events et List Edit, Track Automation et FX Automation, la découpe, le choix des zones et couches Keygroup, les progressions, les accords et les durées par note, Pad Perform, ADSR, les cent effets, les quatre inserts, Next Sequence, Song, la séparation Program/Pattern, Pad Mixer/Mutes, KICKLAB 16–19/KICKKIT 4–5 et leurs migrations, le mixage, la remise en file des buffers et la continuité sous activité graphique. Les tests automatisés ne remplacent pas un essai avec la carte son et les contrôleurs MIDI de l'utilisateur.
 
 ## Licences
 

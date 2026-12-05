@@ -129,6 +129,132 @@ bool Engine::editSample(int pad,SampleEditAction action,const std::string& folde
     return false;
 }
 
+bool Engine::armLoopCapture(int bars,bool overdub,std::string& error){
+    if(bars<1||bars>4){error="Choisis de une à quatre mesures.";return false;}
+    if(overdub){
+        std::lock_guard<std::mutex> lock(impl->mutex);
+        if(impl->capture.state!=LoopCaptureState::Ready){error="Enregistre une boucle avant l’overdub.";return false;}
+        if(std::lround(impl->state.tempo)!=impl->captureTempo){error="Reviens au tempo de la prise avant l’overdub.";return false;}
+        impl->capture.frames=0;
+        impl->capture.state=LoopCaptureState::Armed;
+        impl->captureOverdub=true;
+        return true;
+    }
+    const auto state=snapshot();
+    const int frames=int(std::lround(bars*4.*Rate*60./state.tempo));
+    std::vector<float> audio(frames*2);
+    std::lock_guard<std::mutex> lock(impl->mutex);
+    if(impl->capture.state==LoopCaptureState::Armed||impl->capture.state==LoopCaptureState::Recording){
+        error="Une capture est déjà en cours.";return false;
+    }
+    impl->captureAudio.swap(audio);
+    impl->captureTempo=int(std::lround(state.tempo));
+    impl->capture={LoopCaptureState::Armed,0,frames};
+    impl->captureOverdub=false;
+    return true;
+}
+
+void Engine::cancelLoopCapture(){
+    std::vector<float> retired;
+    std::lock_guard<std::mutex> lock(impl->mutex);
+    impl->capture={};
+    impl->captureAudio.swap(retired);
+}
+
+LoopCaptureInfo Engine::loopCaptureInfo(){
+    std::lock_guard<std::mutex> lock(impl->mutex);
+    return impl->capture;
+}
+
+std::string Engine::saveInputCapture(const std::vector<int16_t>& samples,int channels,const std::string& folder,std::string& error){
+    if((channels!=1&&channels!=2)||samples.empty()||samples.size()%channels||samples.size()/channels>Rate*60){
+        error="La prise audio est vide ou invalide.";return {};
+    }
+    try{
+        const int frames=int(samples.size()/channels);
+        AudioFile<float> audio;
+        audio.setAudioBufferSize(2,frames);
+        audio.setSampleRate(Rate);
+        for(int frame=0;frame<frames;++frame){
+            audio.samples[0][frame]=samples[frame*channels]/32768.f;
+            audio.samples[1][frame]=samples[frame*channels+channels-1]/32768.f;
+        }
+        return writeSampleRevision(folder,"KICK-Entree","prise",audio).u8string();
+    }catch(const std::exception& exception){
+        error=exception.what();
+        return {};
+    }
+}
+
+std::string Engine::saveLoopCapture(const std::string& folder,bool reverse,std::string& error){
+    std::vector<float> capture;
+    int tempo=0;
+    {
+        std::lock_guard<std::mutex> lock(impl->mutex);
+        if(impl->capture.state!=LoopCaptureState::Ready){
+            error="La prise n’est pas encore prête.";return {};
+        }
+        capture=impl->captureAudio;
+        tempo=impl->captureTempo;
+    }
+    try{
+        const int frames=int(capture.size()/2);
+        AudioFile<float> audio;
+        audio.setAudioBufferSize(2,frames);
+        audio.setSampleRate(Rate);
+        for(int i=0;i<frames;++i){
+            const int source=(reverse?frames-1-i:i)*2;
+            audio.samples[0][i]=capture[source];
+            audio.samples[1][i]=capture[source+1];
+        }
+        return writeSampleRevision(folder,"KICK-Loop-"+std::to_string(tempo)+"BPM",reverse?"inverse":"prise",audio).u8string();
+    }catch(const std::exception& exception){
+        error=exception.what();
+        return {};
+    }
+}
+
+bool Engine::splitSampleRegion(int pad,int slices,const std::string& folder,std::string& error){
+    if(pad<0||pad>=Pads||slices<2||slices>16){error="Sélection de tranches invalide.";return false;}
+    std::vector<std::filesystem::path> outputs;
+    outputs.reserve(slices);
+    try{
+        PadEdit edit;
+        std::string source;
+        {
+            std::lock_guard<std::mutex> lock(impl->mutex);
+            const auto& bank=impl->banks[impl->state.program][pad];
+            source=bank.layers[0].path;
+            edit=bank.edit;
+        }
+        if(source.empty()){error="Charge un WAV sur ce pad.";return false;}
+        const auto audio=decode(source);
+        const int frames=audio->getNumSamplesPerChannel();
+        const int first=std::min(frames-1,int(edit.start*frames));
+        const int end=std::clamp(int(std::ceil(edit.end*frames)),first+1,frames);
+        if(end-first<slices){error="La région est trop courte pour ce nombre de tranches.";return false;}
+        for(int slice=0;slice<slices;++slice){
+            const int start=first+int(int64_t(end-first)*slice/slices);
+            const int stop=first+int(int64_t(end-first)*(slice+1)/slices);
+            AudioFile<float> fragment;
+            fragment.setAudioBufferSize(2,stop-start);
+            fragment.setSampleRate(Rate);
+            for(int channel=0;channel<2;++channel)
+                std::copy(audio->samples[channel].begin()+start,audio->samples[channel].begin()+stop,fragment.samples[channel].begin());
+            const std::string suffix="tranche-"+std::string(slice<9?"0":"")+std::to_string(slice+1);
+            outputs.push_back(writeSampleRevision(folder,source,suffix.c_str(),fragment));
+        }
+        return true;
+    }catch(const std::exception& exception){
+        for(const auto& path:outputs){
+            std::error_code ignored;
+            std::filesystem::remove(path,ignored);
+        }
+        error=exception.what();
+        return false;
+    }
+}
+
 bool Engine::canUndoSampleEdit(int pad){
     if(pad<0||pad>=Pads)return false;
     std::lock_guard<std::mutex> lock(impl->mutex);

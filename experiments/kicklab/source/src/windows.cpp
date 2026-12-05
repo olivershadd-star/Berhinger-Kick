@@ -31,6 +31,7 @@
 #include "audio_queue.hpp"
 #include "control_surface.hpp"
 #include "sample_library.hpp"
+#include "wave_input.hpp"
 
 namespace {
 std::wstring wide(const std::string& s){if(s.empty())return {};int n=MultiByteToWideChar(CP_UTF8,0,s.data(),int(s.size()),nullptr,0);std::wstring r(n,0);MultiByteToWideChar(CP_UTF8,0,s.data(),int(s.size()),r.data(),n);return r;}
@@ -64,7 +65,8 @@ struct BrowserState {
     int scroll=0;
     // Mirrors the original KICK Browser: 0=OFF, 1=AUTO, 2=MAN.
     int auditionMode=1;
-    std::filesystem::path directory;
+    bool external=false;
+    std::filesystem::path directory, libraryDirectory, externalDirectory;
     std::vector<BrowserEntry> entries;
 };
 
@@ -144,6 +146,11 @@ public:
     std::array<lab::MidiCcBinding,lab::SurfaceMidiQLinks> midiQlinks{};std::array<lab::MidiPadBinding,lab::SurfaceMidiPads> midiPads{};std::array<lab::MidiCommandBinding,lab::MidiCommandCount> midiCommands{};int midiLearnTarget=-1,midiLearnPad=-1,midiLearnCommand=-1;unsigned midiLastPacked=0;unsigned midiMessageCount=0;bool midiProfileLoaded=false;std::wstring preferredMidiDevice;
     std::array<lab::MidiPadBinding,8> lpdPads{};std::array<lab::MidiCcBinding,8> lpdKnobs{};std::array<MacroTarget,8> macroTargets{};std::filesystem::path lpdProfile;int lpdLearnPad=-1,lpdLearnKnob=-1,lastEffectPad=-1,lastEffectSlot=-1,lastEffectParameter=-1;
     int selectedMacro=0,macroDrag=-1,macroDragY=0;
+    int looperBars=1;bool looperReverse=false;
+    ULONGLONG lastTempoTap=0;
+    std::array<double,4> tempoTapIntervals{};
+    int tempoTapCount=0;
+    UINT inputId=WAVE_MAPPER;WaveInput waveInput;
     int fixedVelocity=0,variationSource=0,variationDestination=1,variationFills=1;
     struct LiveKeys {
         std::array<lab::LiveMelodyNote,lab::PadChordVoices> notes{};
@@ -261,6 +268,31 @@ public:
         if(type==0x90&&data2>0)for(int i=0;i<8;++i)if(lpdPads[i].matches(channel,data1)){selectGroupBlock(i);return true;}
         if(type==0xb0)for(int i=0;i<8;++i)if(lpdKnobs[i].channel==channel&&lpdKnobs[i].cc==data1){setMacroValue(i,data2/127.);return true;}return false;
     }
+    void tapTempo(){
+        const auto now=GetTickCount64();
+        const auto interval=lastTempoTap?now-lastTempoTap:0;
+        lastTempoTap=now;
+        if(!interval||interval>1500){tempoTapCount=0;status=L"TAP · continue de marquer le tempo.";return;}
+        if(interval<250)return;
+        tempoTapIntervals[tempoTapCount%tempoTapIntervals.size()]=double(interval);
+        ++tempoTapCount;
+        const int count=std::min(tempoTapCount,int(tempoTapIntervals.size()));
+        double sum=0;
+        for(int i=0;i<count;++i)sum+=tempoTapIntervals[i];
+        const double bpm=std::round(600000.*count/sum)/10.;
+        engine.setTempo(bpm);
+        markProjectDirty();
+        status=L"TAP · tempo réglé sur "+number(int(std::lround(bpm)))+L" BPM.";
+    }
+
+    void restartPattern(){
+        const auto snapshot=engine.snapshot();
+        if(snapshot.songPlaying){engine.playSong();status=L"Song relancé depuis le début.";return;}
+        engine.selectSequence(snapshot.sequence);
+        engine.setPlaying(true);
+        status=L"Pattern relancé depuis la première mesure.";
+    }
+
     void dispatchMidiCommand(int target,bool pressed){
         using T=lab::MidiCommandTarget;switch(static_cast<T>(target)){
         case T::PlayPause:if(pressed)dispatch({lab::SurfaceAction::PlayPause});break;
@@ -307,7 +339,9 @@ public:
         case T::Scene:if(pressed)showSurfaceSong(surface.focusedDisplay);break;
         case T::Variation:if(pressed)showVariation();break;
         case T::Swing:if(pressed)openPerformancePage(lab::DisplayModule::Swing);break;
-        case T::Restart:case T::Tap:case T::Volume:case T::Lock:case T::Mod:
+        case T::Restart:if(pressed)restartPattern();break;
+        case T::Tap:if(pressed)tapTempo();break;
+        case T::Volume:case T::Lock:case T::Mod:
             if(pressed)status=L"MIDI — "+midiCommandLabels[target]+L" : commande reçue, fonction à venir.";
             break;
         case T::Auto:if(pressed)handleAutomationCommand(surface.shift);break;
@@ -389,7 +423,7 @@ public:
     void load(const std::wstring& path){if(path.empty())return;std::string error;if(engine.load(selected,utf8(path),error)){markProjectDirty();status=L"WAV chargé sur le pad "+padName(selected)+L". Conversion à 48 kHz si nécessaire.";play(selected);}else MessageBoxW(window,wide(error).c_str(),L"Chargement WAV",MB_OK|MB_ICONINFORMATION);}
     void sampleMenu(){HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,700,L"Factory Sample Library");AppendMenuW(menu,MF_STRING,701,L"Importer depuis l'ordinateur");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,702,L"Ouvrir le dossier de la bibliothèque");POINT p;GetCursorPos(&p);int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);DestroyMenu(menu);if(choice==700)load(choose(false,false,library));else if(choice==701)load(choose(false,false));else if(choice==702)ShellExecuteW(window,L"open",library.c_str(),nullptr,nullptr,SW_SHOWNORMAL);}
 
-    void updateProjectTitle(){if(!window)return;const auto name=currentProject.empty()?L"Nouveau projet":currentProject.filename().wstring();SetWindowTextW(window,(L"KICK Lab 0.31.0 — "+name+(projectDirty?L" *":L"")).c_str());}
+    void updateProjectTitle(){if(!window)return;const auto name=currentProject.empty()?L"Nouveau projet":currentProject.filename().wstring();SetWindowTextW(window,(L"KICK Lab 1.0.0 — "+name+(projectDirty?L" *":L"")).c_str());}
     void markProjectDirty(){if(!projectDirty){projectDirty=true;updateProjectTitle();}}
     bool saveProjectAs(){
         const auto suggested=currentProject.empty()?L"Nouveau-projet.kicklab":currentProject.filename().wstring();auto p=choose(true,true,currentProject.parent_path(),suggested);if(p.empty())return false;
@@ -405,6 +439,7 @@ public:
         if(answer==IDCANCEL)return false;if(answer==IDYES)return saveProject(false);return true;
     }
     void resetProjectUi(){
+        waveInput.stop(window);waveInput.clear();engine.cancelLoopCapture();looperBars=1;looperReverse=false;
         surface=lab::SurfaceState{};selected=tab=padGroup=stepTrack=eventStep=listEditRow=mixerBank=mixerParameter=padMixerBank=padMixerParameter=sequencerBar=0;colorSelection=3;colorAllPads=false;duplicateSourceSequence=-1;padMode=0;
         selectLatch=soloLatch=muteLatch=recordArmed=automationWrite=sequencerView=stepFollow=false;songChoice=songSelected=programSelected=0;songRepeats=1;
         editSourcePad=0;editDestinationPad=1;editPadRole=0;eraseSequence=eraseTrack=eraseStartStep=0;eraseEndStep=15;copiedBarSequence=copiedBar=copiedPattern=copiedPad=copiedPadProgram=copiedKitProgram=-1;
@@ -422,16 +457,17 @@ public:
         resetProjectUi();currentProject=p;projectDirty=false;auto snapshot=engine.snapshot();padGroup=snapshot.group;programSelected=snapshot.program;sequencerBar=snapshot.viewBar;const auto& sequence=snapshot.sequences[snapshot.sequence];padMode=sequence.mode==lab::PerformanceMode::Drum?0:sequence.chords.bank==lab::ChordBank::Free?1:2;selectTrack(snapshot.selectedTrack);updateProjectTitle();status=L"Projet chargé proprement : "+currentProject.filename().wstring()+L" · presse STEP ou KICK pour reprendre l'édition.";
     }
     void clearCurrentPattern(){if(MessageBoxW(window,L"Effacer toutes les notes du pattern actuellement sélectionné ?",L"Effacer le pattern",MB_YESNO|MB_ICONWARNING)!=IDYES)return;engine.clearPattern();markProjectDirty();status=L"Pattern courant effacé. Les autres patterns et les samples sont conservés.";}
-    void exportCurrentPattern(){
+    void exportCurrentPattern(bool song=false){
         const auto snapshot=engine.snapshot();
-        const std::wstring suggested=L"KICK-Bloc-"+std::wstring(1,wchar_t(L'A'+snapshot.group))+L".wav";
+        if(song&&!snapshot.songLength){status=L"Ajoute une séquence dans Song Editor avant d'exporter.";return;}
+        const std::wstring suggested=song?L"KICK-Song.wav":L"KICK-Bloc-"+std::wstring(1,wchar_t(L'A'+snapshot.group))+L".wav";
         const auto destination=choose(true,false,currentProject.parent_path(),suggested);if(destination.empty())return;
-        status=L"Export WAV du bloc "+std::wstring(1,wchar_t(L'A'+snapshot.group))+L" en cours...";InvalidateRect(window,nullptr,FALSE);UpdateWindow(window);
+        status=song?L"Export WAV de l’arrangement Song…":L"Export WAV du pattern…";InvalidateRect(window,nullptr,FALSE);UpdateWindow(window);
         const auto previousCursor=SetCursor(LoadCursor(nullptr,IDC_WAIT));audio.stop();
-        std::string error;const bool exported=engine.exportCurrentPatternWav(utf8(destination),error);
+        std::string error;const bool exported=song?engine.exportSongWav(utf8(destination),error):engine.exportCurrentPatternWav(utf8(destination),error);
         audio.start(audioId);SetCursor(previousCursor);
         if(!exported){MessageBoxW(window,wide(error).c_str(),L"Exporter le pattern en WAV",MB_OK|MB_ICONINFORMATION);status=L"Échec de l'export WAV.";return;}
-        status=L"WAV exporté : "+std::filesystem::path(destination).filename().wstring()+L" · "+number(snapshot.sequences[snapshot.sequence].bars)+L" mesure(s) · "+number(int(std::lround(snapshot.tempo)))+L" BPM · stéréo 24 bits · plafond −1 dBFS.";
+        status=L"WAV exporté : "+std::filesystem::path(destination).filename().wstring()+L" · stéréo 48 kHz, 24 bits.";
     }
     void saveCurrentKit(){
         const auto snapshot=engine.snapshot();const std::wstring suggested=wide(snapshot.programs[snapshot.program].name)+L".kickkit";const auto destination=chooseKit(true,suggested);if(destination.empty())return;
@@ -448,8 +484,8 @@ public:
     }
     void project(bool save){if(save)saveProject(false);else openProject();}
     void fileMenu(){
-        HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,909,L"Nouveau projet...");AppendMenuW(menu,MF_STRING,910,L"Ouvrir un projet KICK...");AppendMenuW(menu,MF_STRING,911,L"Enregistrer");AppendMenuW(menu,MF_STRING,913,L"Enregistrer sous...");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,916,L"Charger un kit dans le Program actif...");AppendMenuW(menu,MF_STRING,917,L"Sauvegarder le Program actif comme kit...");AppendMenuW(menu,MF_STRING,918,L"Ouvrir le dossier des kits");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,915,L"Exporter le pattern actif en WAV...");AppendMenuW(menu,MF_STRING,914,L"Effacer le pattern courant...");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,912,L"Ouvrir la Factory Sample Library");POINT p;GetCursorPos(&p);int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);DestroyMenu(menu);
-        if(choice==909)newProject();else if(choice==910)openProject();else if(choice==911)saveProject(false);else if(choice==913)saveProject(true);else if(choice==916)loadKit();else if(choice==917)saveCurrentKit();else if(choice==918)ShellExecuteW(window,L"open",kitLibrary.c_str(),nullptr,nullptr,SW_SHOWNORMAL);else if(choice==915)exportCurrentPattern();else if(choice==914)clearCurrentPattern();else if(choice==912)ShellExecuteW(window,L"open",library.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+        HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,909,L"Nouveau projet...");AppendMenuW(menu,MF_STRING,910,L"Ouvrir un projet KICK...");AppendMenuW(menu,MF_STRING,911,L"Enregistrer");AppendMenuW(menu,MF_STRING,913,L"Enregistrer sous...");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,916,L"Charger un kit dans le Program actif...");AppendMenuW(menu,MF_STRING,917,L"Sauvegarder le Program actif comme kit...");AppendMenuW(menu,MF_STRING,918,L"Ouvrir le dossier des kits");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,915,L"Exporter le pattern actif en WAV...");AppendMenuW(menu,MF_STRING,919,L"Exporter l’arrangement Song en WAV...");AppendMenuW(menu,MF_STRING,914,L"Effacer le pattern courant...");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,912,L"Ouvrir la Factory Sample Library");POINT p;GetCursorPos(&p);int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);DestroyMenu(menu);
+        if(choice==909)newProject();else if(choice==910)openProject();else if(choice==911)saveProject(false);else if(choice==913)saveProject(true);else if(choice==916)loadKit();else if(choice==917)saveCurrentKit();else if(choice==918)ShellExecuteW(window,L"open",kitLibrary.c_str(),nullptr,nullptr,SW_SHOWNORMAL);else if(choice==915)exportCurrentPattern();else if(choice==919)exportCurrentPattern(true);else if(choice==914)clearCurrentPattern();else if(choice==912)ShellExecuteW(window,L"open",library.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
     }
     void selectPad(int p){surface.selectPad(p);selected=surface.selectedPad;stepTrack=selected;engine.selectTrack(selected);}
     std::wstring recordQuantizeName()const{return L"1/"+number(recordQuantize);}
@@ -572,7 +608,14 @@ public:
         case lab::SurfaceAction::PadPress:{if(event.index>=0&&event.index<lab::SurfacePads){const auto module=surface.displays[surface.focusedDisplay].module;if(event.pressed&&module==lab::DisplayModule::EditOperations){selectEditOperationPad(event.index);}else if(event.pressed&&module==lab::DisplayModule::Events){eventStep=event.index;auto& binding=surface.displays[surface.focusedDisplay];binding.slot=eventStep;binding.pad=stepTrack;status=L"Events — step "+number(eventStep+1)+L" sélectionné ; P1 vélocité, P2 probabilité, P3 ratchet, P4 longueur.";}else if(event.pressed&&module==lab::DisplayModule::ColorEditor){applySurfaceColor(event.index);}else if(event.pressed&&module==lab::DisplayModule::ListEdit){selectListEditTrack(event.index);}else if(event.pressed&&module==lab::DisplayModule::PadMute){selectPad(event.index);toggleProgramPadMute(event.index);}else if(event.pressed&&module==lab::DisplayModule::PadMixer){selectPad(event.index);status=L"Pad Mixer — pad "+padName(event.index)+L" sélectionné.";}else if(event.pressed&&module==lab::DisplayModule::TrackMute){selectTrack(event.index);if(surface.shift)toggleTrackSolo(event.index);else toggleTrackMute(event.index);}else if(event.pressed&&soloLatch){selectTrack(event.index);toggleTrackSolo(event.index);status=L"Solo piste "+number(event.index+1)+L" basculé.";}else if(event.pressed&&muteLatch){selectTrack(event.index);toggleTrackMute(event.index);status=L"Mute piste "+number(event.index+1)+L" basculé.";}else if(padMode==3){if(event.pressed&&(selectLatch||surface.shift)){selectTrack(event.index);const auto snapshot=engine.snapshot();if(snapshot.sequences[snapshot.sequence].mode==lab::PerformanceMode::Drum)selectPad(event.index);if(selectLatch)selectLatch=false;status=L"Step — piste "+number(stepTrack+1)+L" sélectionnée.";}else if(event.pressed){eventStep=event.index;dispatch({lab::SurfaceAction::StepToggle,stepTrack,event.index});}}else if(event.pressed)play(event.index,event.value>0?event.value:127,held);else releasePad(event.index);}}break;
         case lab::SurfaceAction::StepToggle:if(event.index>=0&&event.index<lab::SurfacePads&&event.value>=0&&event.value<lab::SurfaceSteps){auto snapshot=engine.snapshot();if(snapshot.sequences[snapshot.sequence].mode==lab::PerformanceMode::Drum)selectPad(event.index);engine.toggle(event.index,event.value);markProjectDirty();}break;
         case lab::SurfaceAction::PlayPause:{auto s=engine.snapshot();engine.setPlaying(!s.playing);break;}
-        case lab::SurfaceAction::Stop:engine.stop();recordArmed=false;break;
+        case lab::SurfaceAction::Stop:{
+            engine.stop();recordArmed=false;
+            const auto capture=engine.loopCaptureInfo().state;
+            if(capture==lab::LoopCaptureState::Armed||capture==lab::LoopCaptureState::Recording)
+                engine.cancelLoopCapture();
+            if(waveInput.recording())waveInput.stop(window);
+            break;
+        }
         case lab::SurfaceAction::TempoDelta:engine.setTempo(engine.snapshot().tempo+event.value);markProjectDirty();break;
         case lab::SurfaceAction::CenterTurn:if(tab==0)turnSurfaceMenu(event.value);break;
         case lab::SurfaceAction::CenterPush:if(tab==0)activateSurfaceMenu();break;
@@ -615,7 +658,7 @@ public:
         const int clientY=std::clamp(designY*std::max(1,height)/DesignHeight,0,std::max(0,height-1));
         PostMessageW(window,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(clientX,clientY));
     }
-    static constexpr int InteractionSmokeSteps=29;
+    static constexpr int InteractionSmokeSteps=30;
     void smokeTestMidiAutomation(){
         using T=lab::MidiCommandTarget;
         const auto savedCommands=midiCommands;
@@ -624,7 +667,7 @@ public:
         const auto savedPacked=midiLastPacked;
         midiCommands={};
         midiQlinks={};
-        constexpr T inactive[]={T::Restart,T::Tap,T::Volume,T::Lock,T::Mod};
+        constexpr T inactive[]={T::Volume,T::Lock,T::Mod};
         const auto sendCc=[this](unsigned cc,unsigned value){
             SendMessageW(window,MidiMessage,0xb0u|(cc<<8)|(value<<16),-1);
         };
@@ -848,6 +891,20 @@ public:
         }
         for(int note:{67,71,74,77})if(!sequence.melodyEvent(2,note))smokeFailed=true;
     }
+    void smokeTestExternalBrowser(){
+        const auto previous=browsers[0].directory;
+        const auto directory=base/L"demo-kit";
+        setBrowserSource(0,true,directory);
+        if(!browsers[0].external||browsers[0].entries.size()!=16)smokeFailed=true;
+        selectPad(3);
+        loadSurfaceBrowserSelection(0);
+        const auto loaded=std::filesystem::u8path(engine.snapshot().paths[3]);
+        if(loaded.parent_path()!=directory||loaded.filename()!=L"01-Kick.wav")smokeFailed=true;
+        moveSurfaceBrowserCategory(0,-1);
+        if(browsers[0].directory!=base)smokeFailed=true;
+        setBrowserSource(0,false,previous);
+        if(browsers[0].external||!lab::SampleLibrary(library).contains(browsers[0].directory))smokeFailed=true;
+    }
     void smokeTestLibraryManagement(){
         const auto files=lab::SampleLibrary(library);
         const auto folder=files.createFolder(library,L"Library smoke "+std::to_wstring(GetTickCount64()));
@@ -918,6 +975,7 @@ public:
         case 26:smokeTestKeygroup();break;
         case 27:smokeTestProgression();break;
         case 28:smokeTestLibraryManagement();break;
+        case 29:smokeTestExternalBrowser();break;
         default:break;
         }
     }
@@ -1017,7 +1075,12 @@ case WM_CLOSE:if(app->confirmDiscard())DestroyWindow(h);return 0;
 case WM_DROPFILES:{app->paintSnapshotDirty=true;HDROP drop=reinterpret_cast<HDROP>(w);wchar_t path[32768];POINT point{};DragQueryPoint(drop,&point);int x=point.x*DesignWidth/app->width,y=point.y*DesignHeight/app->height;if(app->tab==0&&!app->sequencerView&&app->padMode!=3){for(int p=0;p<16;++p)if(app->padBox(p).contains(x,y))app->selectPad(p);}else if(app->tab==1){for(int p=0;p<16;++p)if(Box{app->EditorOffsetX+28+p*71,110,65,42}.contains(x,y))app->selectPad(p);}if(DragQueryFileW(drop,0,path,32768))app->load(path);DragFinish(drop);InvalidateRect(h,nullptr,FALSE);return 0;}
 case SurfaceMessage:app->paintSnapshotDirty=true;app->dispatch({static_cast<lab::SurfaceAction>(w),int(l)});InvalidateRect(h,nullptr,FALSE);return 0;
 case MidiMessage:app->paintSnapshotDirty=true;app->midiData(unsigned(w),int(l));InvalidateRect(h,nullptr,FALSE);return 0;
-case WM_DESTROY:KillTimer(h,1);app->closeMidi();app->audio.stop();PostQuitMessage(app->smokeFailed?2:0);return 0;
+case MM_WIM_DATA:{
+    const auto result=app->waveInput.receive(h,reinterpret_cast<HWAVEIN>(w),reinterpret_cast<WAVEHDR*>(l));
+    if(result!=MMSYSERR_NOERROR)app->status=L"Capture interrompue par le pilote audio.";
+    InvalidateRect(h,nullptr,FALSE);return 0;
+}
+case WM_DESTROY:app->waveInput.stop(h);KillTimer(h,1);app->closeMidi();app->audio.stop();PostQuitMessage(app->smokeFailed?2:0);return 0;
 }return DefWindowProcW(h,msg,w,l);}
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR command,int show){
@@ -1031,7 +1094,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR command,int show){
         if(app.smoke)app.smokeDeadline=GetTickCount64()+2500;
         WNDCLASSW c{};c.style=CS_DBLCLKS;c.hInstance=instance;c.lpfnWndProc=procedure;c.lpszClassName=L"KickLabWindow";c.hCursor=LoadCursor(nullptr,IDC_ARROW);c.hIcon=LoadIcon(nullptr,IDI_APPLICATION);RegisterClassW(&c);
         RECT r{0,0,DesignWidth,DesignHeight};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND h=CreateWindowExW(0,c.lpszClassName,L"KICK Lab 0.31.0",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,&app);
+        HWND h=CreateWindowExW(0,c.lpszClassName,L"KICK Lab 1.0.0",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,&app);
         if(!h)throw std::runtime_error("Impossible de créer la fenêtre Windows.");ShowWindow(h,show);UpdateWindow(h);MSG m;BOOL result;while((result=GetMessageW(&m,nullptr,0,0))>0){TranslateMessage(&m);DispatchMessageW(&m);}return result<0?1:0;
     }catch(const std::exception& e){MessageBoxW(nullptr,wide(e.what()).c_str(),L"KICK Lab",MB_OK|MB_ICONERROR);return 1;}
 }

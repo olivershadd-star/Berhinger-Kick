@@ -6,7 +6,11 @@ on:
       version:
         description: Version to build and publish
         required: true
-        default: 0.31.0
+        default: 1.0.0
+      preview:
+        description: Publish as a preview
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -37,10 +41,18 @@ jobs:
           if ($process.ExitCode -ne 0) { throw "KickLab UI exited with $($process.ExitCode)" }
 
       - name: Assemble portable ZIP
+        id: package
         shell: pwsh
+        env:
+          KICK_RELEASE_VERSION: ${{ inputs.version }}
+          KICK_RELEASE_PREVIEW: ${{ inputs.preview }}
         run: |
-          $version = "${{ inputs.version }}"
-          $folder = "dist/KickLab-Windows-x64-$version-preview"
+          $version = $env:KICK_RELEASE_VERSION
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Invalid release version: $version" }
+          $suffix = if ($env:KICK_RELEASE_PREVIEW -eq 'true') { '-preview' } else { '' }
+          $folder = "dist/KickLab-Windows-x64-$version$suffix"
+          "tag=v$version$suffix" >> $env:GITHUB_OUTPUT
+          "zip=experiments/kicklab/$folder.zip" >> $env:GITHUB_OUTPUT
           New-Item -ItemType Directory -Force "$folder/demo-kit","$folder/profiles","$folder/kits/User","$folder/appearance" | Out-Null
           Copy-Item build/incremental-port/Release/KickLab.exe "$folder/"
           Copy-Item demo-kit/*.wav "$folder/demo-kit/"
@@ -48,17 +60,22 @@ jobs:
           Copy-Item README.md,LIRE-MOI.html,NOTICES.txt,RESULTATS.txt,APERCU-MASCHINE-PLUS.png "$folder/"
           Copy-Item "../../docs/KICK-$version-Mode-emploi-FR.pdf" "$folder/"
           Copy-Item source/LICENSE "$folder/LICENSE"
-          Compress-Archive -Path $folder -DestinationPath "dist/KickLab-Windows-x64-$version-preview.zip" -Force
+          Compress-Archive -Path $folder -DestinationPath "$folder.zip" -Force
 
-      - name: Publish public preview
+      - name: Publish Windows release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ inputs.version }}-preview
-          name: KICK Lab ${{ inputs.version }} — Windows portable preview
-          prerelease: true
+          tag_name: ${{ steps.package.outputs.tag }}
+          name: KICK Lab ${{ inputs.version }} — Windows portable
+          prerelease: ${{ inputs.preview }}
           target_commitish: ${{ github.sha }}
           body: |
-            Windows x64 portable preview built and tested by GitHub Actions.
+            Windows x64 portable build tested by GitHub Actions.
+
+            Version 1.0.0 adds external folders in Browser, 100 Airwindows
+            effects, audio-input sampling, internal loop recording, equal WAV
+            slices and stereo export of the complete Song arrangement. The
+            French PDF manual is available separately and included in the ZIP.
 
             This preview rebuilds the Windows surface around the Maschine+ layout
             while retaining the stable AudIO engine, dual KICK screens, Pad
@@ -293,5 +310,5 @@ jobs:
 
             Extract the complete ZIP before launching KickLab.exe.
           files: |
-            experiments/kicklab/dist/KickLab-Windows-x64-${{ inputs.version }}-preview.zip
+            ${{ steps.package.outputs.zip }}
             docs/KICK-${{ inputs.version }}-Mode-emploi-FR.pdf

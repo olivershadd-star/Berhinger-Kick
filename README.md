@@ -4,9 +4,9 @@
 
 Portage communautaire indépendant à partir du code source de Behringer KICK (Music Tribe). La version portable propose seize pads, deux écrans contextuels et huit potentiomètres. La souris et le clavier donnent accès à la surface, avec prise en charge de Maschine+, de l’Akai LPD8 et d’un clavier MIDI.
 
-**Windows 10/11 x64 · Version 0.31.0 Preview · Sans installation**
+**Windows 10/11 x64 · Version 1.0.0 · Sans installation**
 
-[**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v0.31.0-preview/KickLab-Windows-x64-0.31.0-preview.zip) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-0.31.0-Mode-emploi-FR.pdf) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.31.0-preview) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
+[**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.0.0/KickLab-Windows-x64-1.0.0.zip) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-1.0.0-Mode-emploi-FR.pdf) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.0.0) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
 ## Sommaire
 
@@ -32,9 +32,9 @@ Portage communautaire indépendant à partir du code source de Behringer KICK (M
 
 ## Commandes de la surface
 
-![Interface de KICK 0.31.0 avec deux écrans, huit potentiomètres, seize pads et la colonne ANKS Labs](experiments/kicklab/APERCU-MASCHINE-PLUS.png)
+![Interface de KICK 1.0.0 avec deux écrans, huit potentiomètres, seize pads et la colonne ANKS Labs](experiments/kicklab/APERCU-MASCHINE-PLUS.png)
 
-*Capture du build Windows de KICK 0.31.0 Preview.*
+*Capture du build Windows de KICK 1.0.0.*
 
 | Commande | Fonction |
 | --- | --- |
@@ -54,7 +54,7 @@ Pour personnaliser les couleurs et charger une image, ouvre **SETTINGS → Appar
 
 ## Gérer la bibliothèque de sons
 
-KICK lit le dossier `samples` situé à côté de l’exécutable. Tu peux reprendre ton dossier d’une version à l’autre, y compris les catégories, les packs et leurs sous-dossiers. KICK crée le dossier racine au besoin. Le kit de démo se trouve dans `demo-kit`.
+KICK lit le dossier `samples` situé à côté de l’exécutable. **BROWSER → SOURCE → Choisir un dossier sur ce PC…** ouvre aussi un dossier externe pour parcourir, préécouter et charger ses WAV depuis leur emplacement. **SOURCE → Bibliothèque KICK (samples)** revient à ta banque portable. Tu peux reprendre ton dossier d’une version à l’autre, y compris les catégories, les packs et leurs sous-dossiers. KICK crée le dossier racine au besoin. Le kit de démo se trouve dans `demo-kit`.
 
 ### Parcourir, écouter et charger
 
@@ -104,11 +104,13 @@ Ouvre **Gérer** dans le Browser ou fais un clic droit sur une ligne.
 
 | Je veux… | J’ouvre… |
 | --- | --- |
+| Enregistrer une entrée audio | **MENU → Sampler**. Choisis l’entrée Windows, appuie sur **REC / STOP**, puis **SAUVER WAV** ou **CHARGER PAD**. |
+| Capturer un passage de KICK | **MENU → Looper**. Choisis une à quatre mesures avec le premier potentiomètre de l’écran. **REC** capture le mix au prochain début de mesure et **OVERDUB** ajoute une prise. |
 | Ajuster le pitch, le volume, l’ADSR, le mode de lecture ou les couches de vélocité | **PITCH / PAD EDIT**. Les quatre couches peuvent recevoir des WAV distincts. |
 | Synchroniser une boucle au tempo du pattern | **PITCH / PAD EDIT → Loop Sync**. Vérifie le BPM du sample. La synchronisation agit sur la vitesse de lecture et donc sur la hauteur. |
-| Découper un WAV, l’inverser ou appliquer un fondu sur une région | **SAMPLING**. Les éditions audio créent une nouvelle version dans `samples/Editions`. |
+| Découper un WAV, l’inverser ou appliquer un fondu sur une région | **SAMPLING**. Les éditions audio créent une version dans `samples/Editions`. **Découper en tranches** répartit la région entre 4, 8 ou 16 WAV dans `samples/Editions/Tranches`. |
 | Construire un instrument multisample | **PLUG-IN / Instance → NOUV. KEYGROUP**. Règle la note d’origine et la plage de chaque zone, puis charge ses WAV. |
-| Charger un effet ou régler ses paramètres | **PERFORM / FX**. Choisis un des quatre inserts du pad. Les deux écrans peuvent montrer deux inserts ou deux pages d’un effet. KICK inclut 31 effets Airwindows dans cette version. |
+| Charger un effet ou régler ses paramètres | **PERFORM / FX**. Choisis un des quatre inserts du pad. Les deux écrans peuvent montrer deux inserts ou deux pages d’un effet. KICK inclut 100 effets Airwindows dans cette version. |
 | Régler le niveau et le panoramique des pistes | **MIXER** pour les pistes du pattern, **Shift + MIXER** pour les pads du Program. Dans Track Mixer, **LEVEL** donne la valeur en pourcentage et **PK** affiche la crête mesurée. |
 | Enregistrer des changements de niveau, de panoramique ou d’effets | Active **AUTO** pendant la lecture et manipule les paramètres de la page Mixer ou FX. Les mouvements sont écrits dans le pattern. |
 
@@ -120,7 +122,8 @@ Sur le **Master**, **MIX** indique le niveau de la somme des pistes avant le vol
 | --- | --- | --- |
 | **Projet `.kicklab`** | **Enregistrer** ou **Enregistrer sous…** | Patterns, Programs, arrangement, tempo, mixage et références aux WAV. |
 | **Kit `.kickkit`** | **Sauvegarder le Program actif comme kit…** | Samples référencés et réglages du Program actif. Utilise **Charger un kit dans le Program actif…** pour le réutiliser. |
-| **Audio `.wav`** | **Exporter le pattern actif en WAV…** | Un passage complet du pattern actif, de une à quatre mesures, avec son mixage et ses inserts. Stéréo PCM 24 bits à 48 kHz. |
+| **Pattern `.wav`** | **Exporter le pattern actif en WAV…** | Un passage complet du pattern actif, de une à quatre mesures, avec son mixage et ses inserts. Stéréo PCM 24 bits à 48 kHz. |
+| **Song `.wav`** | **Exporter l’arrangement Song en WAV…** | Toutes les séquences et répétitions de l’arrangement, au format stéréo PCM 24 bits à 48 kHz. |
 
 Les projets et kits référencent les WAV sur le disque. Garde les fichiers audio accessibles quand tu rouvres un projet. Pour un kit portable, conserve ses WAV dans `samples` et emporte ce dossier avec le kit. Le dossier `kits/User` est prévu pour tes kits personnels.
 
@@ -145,7 +148,7 @@ Pour les commandes avancées, les formats WAV pris en charge et les détails de 
 
 ## État du portage
 
-La 0.31.0 est une preview Windows standalone. Le bouton **LOCK** reste réservé. Elle couvre le sampler, le séquenceur rythmique et mélodique, les Keygroups, l’arrangement Song, le Browser, le mixage, l’automation et l’export WAV. L’intégration du code d’origine continue, avec une validation progressive de l’audio et des contrôleurs sur Windows. Le format VST3 pour Ableton fait partie de la feuille de route. [Sources publiées par Music Tribe](https://github.com/MusicTribeOpenSource/0700-AAM)
+La **1.0** est la première version stable de KICK pour Windows. Elle couvre le Browser, l’enregistrement d’entrée, le Looper interne, l’édition WAV, les Programs Drum et Keygroup, le séquenceur, Song, le mixage, l’automation et l’export stéréo. Les Programs Clip, Audio et MIDI, le Warp, la modulation avancée et le routage étendu restent des chantiers de portage. [Sources publiées par Music Tribe](https://github.com/MusicTribeOpenSource/0700-AAM)
 
 ## Compilation
 
@@ -169,11 +172,11 @@ L’exécutable de la build Release se trouve dans `build/incremental-port/Relea
 
 ## English quick start
 
-KICK is a portable Windows x64 drum sampler and sequencer based on the published Behringer KICK source. It supports mouse, keyboard and MIDI control. [Download the current Windows preview](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.31.0-preview).
+KICK is a portable Windows x64 drum sampler and sequencer based on the published Behringer KICK source. It supports mouse, keyboard and MIDI control. [Download KICK for Windows](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.0.0).
 
 1. Extract the ZIP and open **KickLab.exe**. Keep **demo-kit** beside the executable.
 2. Select **A**, open **SÉQ** and click steps **1, 5, 9 and 13** on the first row. Press **PLAY** to hear the pattern.
-3. Keep your WAV library in **samples** beside the executable. Select a destination pad and double-click a WAV in **BROWSER** to load it. Use **Gérer** for imports, renames, moves and trash.
+3. Keep your WAV library in **samples** beside the executable. Select a destination pad and double-click a WAV in **BROWSER** to load it. Use **Source** to browse a folder on your PC and **Gérer** to manage the portable library.
 4. Open **FILE → Enregistrer** to save a project, or **FILE → Exporter le pattern actif en WAV…** to render one loop of the active pattern.
 5. For Maschine+, enter MIDI mode with **Shift + Channel/MIDI** and choose **Maschine Plus Virtual** under **SETTINGS → Entrées MIDI / contrôleurs…**. Keep the **profiles** folder with your portable setup.
 

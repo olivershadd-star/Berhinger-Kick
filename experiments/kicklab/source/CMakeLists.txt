@@ -1,9 +1,12 @@
 cmake_minimum_required(VERSION 3.16)
-project(KickLab VERSION 0.31.0 LANGUAGES CXX)
+project(KickLab VERSION 1.0.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Threads REQUIRED)
-add_library(kicklab_engine STATIC src/engine.cpp src/sample_library.cpp)
+add_library(kicklab_engine STATIC
+    src/engine.cpp src/sample_library.cpp
+    src/airwindows_bank_1.cpp src/airwindows_bank_2.cpp src/airwindows_bank_3.cpp)
+target_include_directories(kicklab_engine PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../upstream/0700-AAM/AudIO/AudIO/airwindows/src")
 target_include_directories(kicklab_engine PUBLIC src PRIVATE vendor/AudIO)
 target_link_libraries(kicklab_engine PUBLIC Threads::Threads)
 if(WIN32)

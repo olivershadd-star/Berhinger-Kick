@@ -5,13 +5,28 @@ static constexpr int InsertKnobBase=10;
 static constexpr int EditorOffsetX=200;
 int editorDrag=0,editorDragStartY=0,selectedInsert=0,editorInsertPage=0;
 double editorDragStartRatio=0;
-static constexpr int SampleEditorActions=6;
-Box sampleEditorActionBox(int index)const{return {28+index*192,752,182,42};}
+static constexpr int SampleEditorActions=7;
+Box sampleEditorActionBox(int index)const{return {28+index*165,752,157,42};}
 void openSampleEditor(){
     tab=1;
     status=L"Couche principale : place les marqueurs sur la forme d'onde, puis choisis une action.";
 }
 void runSampleEditorAction(int index){
+    if(index==6){
+        HMENU menu=CreatePopupMenu();
+        if(!menu)return;
+        for(int count:{4,8,16})AppendMenuW(menu,MF_STRING,count,(number(count)+L" tranches égales").c_str());
+        POINT point;GetCursorPos(&point);
+        const int count=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,window,nullptr);
+        DestroyMenu(menu);
+        if(!count)return;
+        const auto previousCursor=SetCursor(LoadCursor(nullptr,IDC_WAIT));
+        std::string error;
+        const bool ok=engine.splitSampleRegion(selected,count,(library/L"Editions"/L"Tranches").u8string(),error);
+        SetCursor(previousCursor);
+        status=ok?number(count)+L" WAV créés dans samples / Editions / Tranches.":wide(error);
+        return;
+    }
     if(index==4){
         engine.trigger(selected);
         return;
@@ -135,7 +150,7 @@ void paintEditor(HDC dc,const lab::Snapshot& s){
     if(!count)text(dc,{630,572,512,55},L"Choisis une catégorie puis un effet pour ce slot.",13,muted,FW_NORMAL,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     button(dc,{28,690,200,42},L"Réinitialiser ce pad");button(dc,{244,690,180,42},L"Charger un WAV");button(dc,{440,690,200,42},L"Enregistrer projet");button(dc,{656,690,250,42},L"Ajouter à la bibliothèque");
     constexpr const wchar_t* actions[]={L"Garder la région",L"Inverser",L"Fondu entrant",
-                                        L"Fondu sortant",L"Jouer le pad",L"Annuler l’édition"};
+                                        L"Fondu sortant",L"Jouer le pad",L"Annuler l’édition",L"Découper en tranches"};
     const bool hasSample=s.layers[selected][0].loaded;
     const bool canUndo=engine.canUndoSampleEdit(selected);
     for(int index=0;index<SampleEditorActions;++index){

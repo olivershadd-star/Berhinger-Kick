@@ -702,6 +702,60 @@ void testSwingAndVariation(const std::filesystem::path& directory){
     check(stepTwo>=12000&&stepTwo<12300,"swing changed the duration of a pair of steps");
 }
 
+void testSamplingAndSong(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto source=(directory/"capture-source.wav").u8string();
+    wav(source,Rate,1,4096,440,12000);
+    check(engine.load(0,source,error),error.c_str());
+    const auto root=directory/"capture";
+    std::filesystem::remove_all(root);
+    check(engine.splitSampleRegion(0,4,(root/"slices").u8string(),error),error.c_str());
+    check(std::distance(std::filesystem::directory_iterator(root/"slices"),std::filesystem::directory_iterator{})==4,
+          "sample region did not create four slices");
+    check(engine.snapshot().paths[0]==source,"slicing changed the source pad");
+    bool loadedSlice=false;
+    for(const auto& entry:std::filesystem::directory_iterator(root/"slices")){
+        check(engine.load(1,entry.path().u8string(),error),error.c_str());
+        loadedSlice=std::abs(engine.snapshot().durations[1]-1024./Rate)<.00001;
+        check(loadedSlice,"slice duration is incorrect");
+    }
+    const auto input=engine.saveInputCapture(std::vector<int16_t>(1024,12000),1,root.u8string(),error);
+    check(!input.empty()&&engine.load(2,input,error),error.c_str());
+    check(engine.snapshot().durations[2]==1024./Rate,"recorded input duration changed");
+    engine.toggle(0,0);
+    check(engine.armLoopCapture(1,false,error),error.c_str());
+    check(engine.loopCaptureInfo().state==LoopCaptureState::Armed,"looper did not arm");
+    engine.setPlaying(true);
+    float rendered[Block*2]{};
+    for(int count=0;count<500&&engine.loopCaptureInfo().state!=LoopCaptureState::Ready;++count)engine.render(rendered);
+    check(engine.loopCaptureInfo().state==LoopCaptureState::Ready,"looper did not capture a bar");
+    check(engine.loopCaptureInfo().frames==2*Rate,"looper changed the length of the bar");
+    const auto recorded=engine.saveLoopCapture(root.u8string(),false,error);
+    check(!recorded.empty()&&engine.load(3,recorded,error),error.c_str());
+    check(engine.snapshot().edits[3].loopSync,"recorded loop lost its source BPM or loop flag");
+    engine.setPlaying(false);
+    engine.trigger(3);
+    engine.render(rendered);
+    check(std::any_of(std::begin(rendered),std::end(rendered),[](float sample){return std::abs(sample)>.001f;}),
+          "the recorded loop has no audio");
+    check(engine.armLoopCapture(1,true,error),error.c_str());
+    engine.cancelLoopCapture();
+    check(engine.loopCaptureInfo().state==LoopCaptureState::Empty,"loop cancel left capture armed");
+    engine.stop();
+    engine.addSongStep(0,2);
+    engine.addSongStep(1,1);
+    const auto song=root/"song.wav";
+    check(engine.exportSongWav(song.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(song)==44+3*2*Rate*6,"song export omitted or added bars");
+    check(engine.snapshot().sequence==0&&!engine.snapshot().playing,"export changed the stopped pattern");
+    engine.setInsertEffect(0,0,InsertEffect::PitchNasty);
+    const auto project=(root/"new-effect.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    check(engine.open(project,error),error.c_str());
+    check(engine.snapshot().edits[0].inserts[0].effect==InsertEffect::PitchNasty,"new effect ID changed on reload");
+}
+
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -729,6 +783,7 @@ int main(int argc,char**argv){try{
     auto dir=std::filesystem::absolute(argc>1?argv[1]:"test-output");std::filesystem::create_directories(dir);
     testSampleImport(dir);
     testSwingAndVariation(dir);
+    testSamplingAndSong(dir);
     testSampleEditor(dir/"editor");
     testMelodicRecording(dir);
     testPolyphonicMelody(dir);
@@ -907,13 +962,15 @@ int main(int argc,char**argv){try{
     auto driveThenLow=dry;driveThenLow.inserts[0]=lowThenDrive.inserts[1];driveThenLow.inserts[1]=lowThenDrive.inserts[0];auto secondOrder=measure(driveThenLow);double orderDifference=0;
     for(size_t i=0;i<firstOrder.size();++i)orderDifference+=std::pow(firstOrder[i]-secondOrder[i],2);
     check(orderDifference>dryEnergy*1e-8,"insert slot order does not affect processing order");
-    check(insertEffectCatalog().size()==31,"effect catalog is incomplete");
+    check(insertEffectCatalog().size()==100,"effect catalog is incomplete");
+    std::string silentEffects;
     for(const auto& info:insertEffectCatalog()){
         check(info.parameterCount==insertParameterCount(info.effect),"effect parameter count mismatch");
         auto settings=dry;settings.inserts={};settings.inserts[0]=defaultInsertState(info.effect);auto signal=measure(settings);double effectEnergy=0;
         for(float value:signal){check(std::isfinite(value),"catalog effect output is not finite");effectEnergy+=value*value;}
-        check(effectEnergy>1e-8,"catalog effect unexpectedly silenced the test signal");
+        if(effectEnergy<=1e-8)silentEffects+=std::string(" ")+info.name;
     }
+    check(silentEffects.empty(),("Catalog effects with silent defaults:"+silentEffects).c_str());
     check(e.load(0,path("mono.wav"),error),error.c_str());auto reverb=dry;reverb.inserts={};reverb.inserts[0]=defaultInsertState(InsertEffect::Reverb);e.setEdit(0,reverb);e.stop();e.trigger(0);double lateTail=0;
     for(int b=0;b<80;++b){e.render(block);if(b>40)for(float value:block)lateTail+=value*value;}
     check(lateTail>1e-8,"reverb tail was cut with the sample");
@@ -941,7 +998,7 @@ int main(int argc,char**argv){try{
     envelope.attack=0;envelope.release=.1;envelope.samplePlay=SamplePlayType::NoteOn;e.setEdit(0,envelope);e.stop();e.trigger(0);e.render(block);e.release(0);for(int b=0;b<12;++b)e.render(block);check(!e.snapshot().active[0],"amplitude envelope release did not stop the voice");
     e.setInsertEffect(0,2,InsertEffect::PurestDrive);e.setInsertParameter(0,2,0,.42);e.setInsertBypass(0,2,true);restored=e.snapshot().edits[0];check(restored.inserts[2].effect==InsertEffect::PurestDrive&&restored.inserts[2].parameters[0]==.42&&restored.inserts[2].bypass,"insert control API failed");
     e.resetProject();auto reset=e.snapshot();check(reset.paths[0].empty()&&!reset.pattern[0][0]&&reset.songLength==0&&reset.sequence==0,"new project reset retained musical data");
-    std::cout<<"PASS: trim, Pad Perform pitch, ADSR, 31 Airwindows effects and four AudIO inserts\n";
+    std::cout<<"PASS: trim, Pad Perform pitch, ADSR, 100 Airwindows effects and four AudIO inserts\n";
     std::cout<<"PASS: -1 dBFS limiter, Track/FX Automation, meters, editing, KICKLAB 16 and KICKKIT 4\n";
     // Batched driver completions across the ring boundary must preserve time order.
     AudioQueue<4> queue;std::array<bool,4> ready={true,true,true,false};std::vector<int> submitted;

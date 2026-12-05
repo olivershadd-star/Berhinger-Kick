@@ -54,7 +54,11 @@ enum class InsertEffect {
     AutoPan=19, ChorusEnsemble=20, PurestEcho=21, TapeDelay2=22,
     Chamber2=23, Galactic=24, DeRez2=25, BitGlitter=26,
     PurestGain=27, EveryTrim=28, GlitchShifter=29, TremoSquare=30,
-    Fracture=31, Count=32
+    Fracture=31,
+#define KICK_EFFECT(name, category, tail) name,
+#include "airwindows_catalog.inc"
+#undef KICK_EFFECT
+    Count
 };
 struct InsertState {
     InsertEffect effect=InsertEffect::None;
@@ -70,7 +74,8 @@ struct InsertEffectInfo {
     std::array<double,InsertParameters> defaults;
     int tailBlocks;
 };
-const std::array<InsertEffectInfo,31>& insertEffectCatalog();
+inline constexpr std::size_t InsertEffectCount=static_cast<int>(InsertEffect::Count)-1;
+const std::array<InsertEffectInfo,InsertEffectCount>& insertEffectCatalog();
 InsertState defaultInsertState(InsertEffect effect);
 struct PadEdit {
     double start=0, end=1, gain=1, semitones=0, fadeMs=2;
@@ -124,6 +129,11 @@ struct LiveMelodyNote {
     explicit operator bool()const{return id!=0;}
 };
 enum class TrackAutomationParameter { Level=0, Pan=1 };
+enum class LoopCaptureState { Empty, Armed, Recording, Ready };
+struct LoopCaptureInfo {
+    LoopCaptureState state=LoopCaptureState::Empty;
+    int frames=0, total=0;
+};
 enum class SampleEditAction { KeepRegion, Reverse, FadeIn, FadeOut };
 struct TrackAutomation {
     // -1 means that no point exists at this step. Values use a fixed 0..1000
@@ -253,6 +263,7 @@ public:
     bool loadLayer(int pad,int layer,const std::string& path,std::string& error);
     bool relocateSampleReferences(const std::string& from,const std::string& to,bool directory,int copiedPad=-1);
     bool editSample(int pad,SampleEditAction action,const std::string& folder,std::string& error);
+    bool splitSampleRegion(int pad,int slices,const std::string& folder,std::string& error);
     bool canUndoSampleEdit(int pad);
     bool undoSampleEdit(int pad,std::string& error);
     bool preview(const std::string& path,std::string& error);
@@ -362,8 +373,15 @@ public:
     // Renders exactly one cycle of the currently active sequence through the
     // real mixer and insert chain, as stereo 48 kHz / 24-bit PCM.
     bool exportCurrentPatternWav(const std::string&,std::string& error);
+    bool armLoopCapture(int bars,bool overdub,std::string& error);
+    void cancelLoopCapture();
+    LoopCaptureInfo loopCaptureInfo();
+    std::string saveInputCapture(const std::vector<int16_t>& samples,int channels,const std::string& folder,std::string& error);
+    std::string saveLoopCapture(const std::string& folder,bool reverse,std::string& error);
+    bool exportSongWav(const std::string&,std::string& error);
     bool open(const std::string&,std::string& error,const std::string& sampleRoot={});
 private:
+    bool exportWav(const std::string&,std::string& error,bool song);
     bool loadLayerImpl(int pad,int layer,const std::string& path,std::string& error,bool resetEdit);
     struct Impl; std::unique_ptr<Impl> impl;
 };

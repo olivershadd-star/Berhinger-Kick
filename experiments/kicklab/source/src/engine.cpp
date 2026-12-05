@@ -23,9 +23,17 @@ namespace AudIO { const std::string _emptyStr{""}; }
 #include "Objects/PlayBack.cpp"
 #include "pad_voice.hpp"
 
+void linkKickEffects1();
+void linkKickEffects2();
+void linkKickEffects3();
+
 namespace lab {
-const std::array<InsertEffectInfo,31>& insertEffectCatalog(){
-    static const std::array<InsertEffectInfo,31> catalog={{
+const std::array<InsertEffectInfo,InsertEffectCount>& insertEffectCatalog(){
+    static const auto catalog=[]{
+        linkKickEffects1();
+        linkKickEffects2();
+        linkKickEffects3();
+        std::array<InsertEffectInfo,InsertEffectCount> entries={{
         {InsertEffect::Lowpass,"Lowpass","Filter",3,{"Lowpass","Soft/Hard","Dry/Wet"},{1,.5,1},32},
         {InsertEffect::PurestDrive,"PurestDrive","Saturation",1,{"Drive","",""},{0,0,0},32},
         {InsertEffect::Highpass,"Highpass","Filter",3,{"Highpass","Loose/Tight","Dry/Wet"},{0,.5,1},32},
@@ -56,11 +64,40 @@ const std::array<InsertEffectInfo,31>& insertEffectCatalog(){
         {InsertEffect::EveryTrim,"EveryTrim","Utility / Gain",5,{"Left","Right","Mid","Side","Master"},{.5,.5,.5,.5,.5},32},
         {InsertEffect::GlitchShifter,"GlitchShifter","Pitch / Glitch",5,{"Note","Trim","Tighten","Feedback","Dry/Wet"},{.5,.5,.5,0,1},256},
         {InsertEffect::TremoSquare,"TremoSquare","Rhythmic",2,{"Frequency","Dry/Wet"},{.5,1},32},
-        {InsertEffect::Fracture,"Fracture","Creative",4,{"Drive","Fracture","Output","Dry/Wet"},{.25,.5,.5,1},32}
-    }};
+        {InsertEffect::Fracture,"Fracture","Creative",4,{"Drive","Fracture","Output","Dry/Wet"},{.25,.5,.5,1},32},
+#define KICK_EFFECT(name,category,tail) {InsertEffect::name,#name,category,0,{},{},tail},
+#include "airwindows_catalog.inc"
+#undef KICK_EFFECT
+        }};
+        static std::array<std::array<std::string,InsertParameters>,InsertEffectCount-31> names;
+        for(std::size_t index=31;index<entries.size();++index){
+            auto& effect=entries[index];
+            auto processor=CREATE_OBJECT(effect.name);
+            if(!processor)throw std::runtime_error(std::string("Effet absent du moteur : ")+effect.name);
+            const auto& parameters=processor->getParameters();
+            if(parameters.size()>InsertParameters)throw std::runtime_error(std::string("Trop de paramètres : ")+effect.name);
+            effect.parameterCount=int(parameters.size());
+            for(int i=0;i<effect.parameterCount;++i){
+                auto& name=names[index-31][i];
+                name=parameters[i].name;
+                if(name.empty())name="Param "+std::to_string(i+1);
+                effect.parameterNames[i]=name.c_str();
+                effect.defaults[i]=std::clamp<double>(parameters[i].value,0.,1.);
+            }
+            // Their wet-only factory settings can be silent before an
+            // excitation or until the long delay fills. Start with dry signal
+            // audible when these effects are inserted on a pad.
+            if(effect.effect==InsertEffect::Air2)effect.defaults[4]=.65;
+            if(effect.effect==InsertEffect::BrightAmbience3)effect.defaults[3]=.65;
+        }
+        return entries;
+    }();
     return catalog;
 }
-const InsertEffectInfo* effectInfo(InsertEffect effect){for(const auto& info:insertEffectCatalog())if(info.effect==effect)return &info;return nullptr;}
+const InsertEffectInfo* effectInfo(InsertEffect effect){
+    const int id=static_cast<int>(effect);
+    return id>0&&id<static_cast<int>(InsertEffect::Count)?&insertEffectCatalog()[id-1]:nullptr;
+}
 const char* insertEffectName(InsertEffect effect){auto info=effectInfo(effect);return info?info->name:"";}
 int insertParameterCount(InsertEffect effect){auto info=effectInfo(effect);return info?info->parameterCount:0;}
 const char* insertParameterName(InsertEffect effect,int parameter){
@@ -256,6 +293,10 @@ struct Engine::Impl {
     float limiterGain=1.f;
     std::array<int,Pads> trackMeterHold{};
     int mixMeterHold=0,preMeterHold=0,outMeterHold=0;
+    LoopCaptureInfo capture;
+    std::vector<float> captureAudio;
+    int captureTempo=120;
+    bool captureOverdub=false;
     double untilStep=0;
     int nextStep=0;
     int recordingSequence=-1,recordingStep=-1;
@@ -1150,6 +1191,7 @@ void Engine::render(float* out){
     // Never drop an audio block or pause the sample clock because the UI is reading.
     std::scoped_lock lock(impl->mutex,impl->audioMutex);
     auto& s=impl->state;
+    const bool transportWasPlaying=s.playing;
     // The old pattern has completed. Swap its Program at the exact boundary
     // before triggering step 1 of the queued pattern; transport never stops.
     if(s.playing&&impl->untilStep<=0&&impl->nextStep==0&&s.queuedProgram>=0&&s.sequences[s.sequence].program==s.queuedProgram)impl->activatePreparedProgram();
@@ -1193,6 +1235,8 @@ void Engine::render(float* out){
     if(s.playing){
         if(impl->untilStep<=0){
             auto& sequence=s.sequences[s.sequence];const int absolute=impl->nextStep;s.step=absolute%Steps;s.playBar=absolute/Steps;applyTrackMix(absolute);
+            if(impl->capture.state==LoopCaptureState::Armed&&absolute%Steps==0)
+                impl->capture.state=LoopCaptureState::Recording;
             impl->recordingSequence=s.sequence;
             impl->recordingStep=absolute;
             applyEffectAutomation(absolute);
@@ -1238,6 +1282,17 @@ void Engine::render(float* out){
         else impl->limiterGain+=(1.f-impl->limiterGain)*limiterRelease;
         impl->limiterGain=std::clamp(impl->limiterGain,0.f,1.f);minimumLimiterGain=std::min(minimumLimiterGain,impl->limiterGain);
         for(int channel=0;channel<2;++channel){auto& sample=out[frame*2+channel];sample=std::clamp(sample*impl->limiterGain,-MasterCeiling,MasterCeiling);postLimiterPeak=std::max(postLimiterPeak,std::abs(sample));}
+    }
+    if(transportWasPlaying&&impl->capture.state==LoopCaptureState::Recording){
+        auto& capture=impl->capture;
+        const int count=std::min(Block,capture.total-capture.frames);
+        auto destination=impl->captureAudio.begin()+capture.frames*2;
+        if(impl->captureOverdub){
+            for(int i=0;i<count*2;++i)
+                destination[i]=std::clamp(destination[i]+out[i],-MasterCeiling,MasterCeiling);
+        }else std::copy_n(out,count*2,destination);
+        capture.frames+=count;
+        if(capture.frames==capture.total)capture.state=LoopCaptureState::Ready;
     }
     // A deterministic 250 ms peak hold makes short drums readable without
     // leaving an obsolete red peak on screen after a fader was lowered.
@@ -1360,10 +1415,29 @@ bool Engine::openKit(const std::string& path,const std::string& sampleRoot,std::
     return true;
 }
 bool Engine::exportCurrentPatternWav(const std::string& path,std::string& error){
+    return exportWav(path,error,false);
+}
+bool Engine::exportSongWav(const std::string& path,std::string& error){
+    return exportWav(path,error,true);
+}
+bool Engine::exportWav(const std::string& path,std::string& error,bool song){
     const auto before=snapshot();
-    const auto& sequence=before.sequences[before.sequence];
-    const uint32_t frames=uint32_t(std::max(1ll,std::llround(sequence.bars*4.*Rate*60./before.tempo)));
-    const uint32_t dataBytes=frames*2*3;
+    int bars=before.sequences[before.sequence].bars;
+    if(song){
+        if(!before.songLength){error="Ajoute une séquence dans Song avant d'exporter.";return false;}
+        bars=0;
+        for(int i=0;i<before.songLength;++i){
+            const auto& step=before.song[i];
+            bars+=before.sequences[step.sequence].bars*step.repeats;
+        }
+    }
+    const auto frameCount=std::llround(bars*4.*Rate*60./before.tempo);
+    if(frameCount>(std::numeric_limits<uint32_t>::max()-36)/6){
+        error="L'arrangement dépasse la taille maximale d'un WAV RIFF.";
+        return false;
+    }
+    const auto frames=uint32_t(frameCount);
+    const uint32_t dataBytes=frames*6;
     std::ofstream file(std::filesystem::u8path(path),std::ios::binary|std::ios::trunc);
     if(!file){error="Impossible de creer le fichier WAV.";return false;}
     auto write16=[&](uint32_t value){const char data[2]={char(value&255),char((value>>8)&255)};file.write(data,2);};
@@ -1372,7 +1446,8 @@ bool Engine::exportCurrentPatternWav(const std::string& path,std::string& error)
     write16(1);write16(2);write32(Rate);write32(Rate*6);write16(6);write16(24);
     file.write("data",4);write32(dataBytes);
 
-    stop();setPlaying(true);
+    stop();
+    if(song)playSong();else setPlaying(true);
     std::array<float,Block*2> rendered{};
     uint32_t written=0;
     while(written<frames&&file){
@@ -1389,7 +1464,12 @@ bool Engine::exportCurrentPatternWav(const std::string& path,std::string& error)
     }
     // Export uses the real engine offline. Restore the musician's transport
     // intent afterwards instead of leaving a running session silently stopped.
-    stop();setRepeatDivision(before.repeatDivision);if(before.noteRepeat)setNoteRepeat(true,before.arpeggiator);if(before.playing)setPlaying(true);
+    stop();
+    if(song)selectSequence(before.sequence);
+    setViewBar(before.viewBar);
+    setRepeatDivision(before.repeatDivision);
+    if(before.noteRepeat)setNoteRepeat(true,before.arpeggiator);
+    if(before.songPlaying)playSong();else if(before.playing)setPlaying(true);
     file.flush();const bool success=bool(file)&&written==frames;file.close();
     if(!success){std::error_code ignored;std::filesystem::remove(std::filesystem::u8path(path),ignored);error="Erreur pendant l'export WAV.";return false;}
     return true;

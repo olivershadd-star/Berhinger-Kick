@@ -39,6 +39,7 @@ Box surfaceMidiDeviceBox(int display)const{return {surfaceX(display)+14,SurfaceY
 Box surfaceMidiPreviousBox(int display)const{return {surfaceX(display)+406,SurfaceY+46,58,34};}
 Box surfaceMidiNextBox(int display)const{return {surfaceX(display)+472,SurfaceY+46,66,34};}
 Box surfaceMidiBindingBox(int display,int row)const{return {surfaceX(display)+14,SurfaceY+146+row*34,SurfaceContentWidth,28};}
+Box surfaceBrowserSourceBox(int display)const{return {surfaceX(display)+390,SurfaceY+7,148,27};}
 Box surfaceBrowserPreviousBox(int display)const{return {surfaceX(display)+14,SurfaceY+46,42,34};}
 Box surfaceBrowserCategoryBox(int display)const{return {surfaceX(display)+62,SurfaceY+46,422,34};}
 Box surfaceBrowserNextBox(int display)const{return {surfaceX(display)+496,SurfaceY+46,42,34};}
@@ -396,6 +397,91 @@ void moveMacroDrag(int y){
     setMacroValue(macroDrag,macroTargets[macroDrag].value+delta*.01);
 }
 
+void showSampler(){
+    surface.bindDisplay(surface.focusedDisplay,lab::DisplayModule::Sampler);
+    status=L"SAMPLER · choisis une entrée audio, enregistre puis sauve la prise ou charge-la sur le pad actif.";
+}
+
+std::wstring inputDeviceName()const{
+    WAVEINCAPSW caps{};
+    return inputId!=WAVE_MAPPER&&waveInGetDevCapsW(inputId,&caps,sizeof(caps))==MMSYSERR_NOERROR
+        ?caps.szPname:L"Entrée Windows par défaut";
+}
+
+void runSamplerAction(int action){
+    if(action==0){
+        if(waveInput.recording()){status=L"Arrête la prise avant de changer d'entrée.";return;}
+        HMENU menu=CreatePopupMenu();
+        if(!menu)return;
+        AppendMenuW(menu,MF_STRING,1,L"Entrée Windows par défaut");
+        for(UINT index=0;index<waveInGetNumDevs();++index){
+            WAVEINCAPSW caps{};
+            if(waveInGetDevCapsW(index,&caps,sizeof(caps))==MMSYSERR_NOERROR)
+                AppendMenuW(menu,MF_STRING,index+2,caps.szPname);
+        }
+        POINT point;GetCursorPos(&point);
+        const int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,window,nullptr);
+        DestroyMenu(menu);
+        if(choice)inputId=choice==1?WAVE_MAPPER:UINT(choice-2);
+        return;
+    }
+    if(action==1){
+        if(waveInput.recording()){
+            waveInput.stop(window);
+            status=L"Prise terminée. Sauve le WAV ou charge-le sur un pad.";
+            return;
+        }
+        if(waveInput.frames()>0&&MessageBoxW(window,L"Remplacer la prise en mémoire ?",L"Sampler",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES)return;
+        const auto result=waveInput.start(window,inputId);
+        if(result==MMSYSERR_NOERROR)status=L"Enregistrement audio en cours.";
+        else{
+            wchar_t message[256]{};
+            waveInGetErrorTextW(result,message,UINT(std::size(message)));
+            status=L"Entrée audio indisponible : "+std::wstring(message);
+        }
+        return;
+    }
+    if(waveInput.recording()){status=L"Arrête la prise avant de la sauvegarder.";return;}
+    std::string error;
+    const auto file=engine.saveInputCapture(waveInput.data(),waveInput.channelCount(),(library/L"Enregistrements").u8string(),error);
+    if(file.empty()){status=wide(error);return;}
+    if(action==3){
+        if(!engine.load(selected,file,error,true)){status=wide(error);return;}
+        markProjectDirty();
+        status=L"Prise chargée sur le pad "+padName(selected)+L".";
+    }else status=L"WAV enregistré dans samples / Enregistrements.";
+}
+
+void showLooper(){
+    const int display=surface.focusedDisplay;
+    surface.bindDisplay(display,lab::DisplayModule::Looper);
+    status=L"LOOPER · P1 choisit 1–4 mesures. REC capture la sortie de KICK au prochain début de mesure.";
+}
+
+void runLooperAction(int action){
+    using Capture=lab::LoopCaptureState;
+    const auto info=engine.loopCaptureInfo();
+    if(action==0||action==1){
+        if(info.state==Capture::Ready&&action==0&&
+           MessageBoxW(window,L"Remplacer la prise en mémoire ?",L"Looper",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES)return;
+        if(info.state==Capture::Armed||info.state==Capture::Recording){
+            engine.cancelLoopCapture();status=L"Capture annulée.";return;
+        }
+        if(!audio.running){status=L"Active la sortie audio avant d'enregistrer le Looper.";return;}
+        std::string error;
+        if(!engine.armLoopCapture(looperBars,action==1,error)){status=wide(error);return;}
+        if(!engine.snapshot().playing)engine.setPlaying(true);
+        status=L"Capture armée pour le prochain début de mesure.";
+    }else if(action==2){
+        looperReverse=!looperReverse;
+    }else{
+        std::string error;
+        const auto file=engine.saveLoopCapture((library/L"Enregistrements").u8string(),looperReverse,error);
+        if(file.empty()){status=wide(error);return;}
+        status=L"Boucle WAV enregistrée dans samples / Enregistrements.";
+    }
+}
+
 void showVariation(){
     const auto snapshot=engine.snapshot();
     variationSource=snapshot.sequence;
@@ -436,7 +522,7 @@ lab::DisplayBinding stepEventBinding()const{
 bool isSurfacePerformancePage(lab::DisplayModule module)const{
     return module==lab::DisplayModule::Macros||module==lab::DisplayModule::NoteRepeat||
            module==lab::DisplayModule::FixedVelocity||module==lab::DisplayModule::Swing||
-           module==lab::DisplayModule::Variation;
+           module==lab::DisplayModule::Variation||module==lab::DisplayModule::Looper||module==lab::DisplayModule::Sampler;
 }
 
 void showSurfaceEvents(int display){
@@ -664,6 +750,7 @@ void auditionSurfaceBrowser(int display){
 }
 
 std::wstring surfaceBrowserPath(const BrowserState& browser)const{
+    if(browser.external)return browser.directory.wstring();
     std::error_code error;auto relative=std::filesystem::relative(browser.directory,library,error);
     if(error||relative.empty()||relative==L".")return L"samples";
     return L"samples / "+relative.wstring();
@@ -674,7 +761,12 @@ void refreshSurfaceBrowser(int display,bool audition=false,const std::filesystem
     const auto previous=!highlight.empty()?highlight:browser.selected>=0&&browser.selected<int(browser.entries.size())?
         browser.entries[browser.selected].path:std::filesystem::path{};
     browser.entries.clear();std::error_code error;
-    if(browser.directory.empty()||!std::filesystem::is_directory(browser.directory,error)||!lab::SampleLibrary(library).contains(browser.directory))browser.directory=library;
+    if(browser.directory.empty()||!std::filesystem::is_directory(browser.directory,error)||
+       (!browser.external&&!lab::SampleLibrary(library).contains(browser.directory))){
+        browser.external=false;
+        browser.directory=library;
+        error.clear();
+    }
     for(std::filesystem::directory_iterator it(browser.directory,error),end;!error&&it!=end;it.increment(error)){
         if(lab::isLibraryInternal(it->path().filename()))continue;
         const auto type=it->symlink_status(error);
@@ -700,9 +792,19 @@ void moveSurfaceBrowserSelection(int display,int delta){
 
 void moveSurfaceBrowserCategory(int display,int delta){
     display=std::clamp(display,0,lab::SurfaceDisplays-1);auto& browser=browsers[display];if(!delta)return;
-    if(delta<0){if(browser.directory==library)return;auto parent=browser.directory.parent_path();std::error_code error;auto relative=std::filesystem::relative(parent,library,error);if(error||(!relative.empty()&&*relative.begin()==std::filesystem::path("..")))parent=library;browser.directory=parent;}
-    else {if(browser.selected<0||browser.selected>=int(browser.entries.size())||!browser.entries[browser.selected].directory)return;browser.directory=browser.entries[browser.selected].path;}
-    browser.selected=browser.scroll=0;engine.stopPreview();refreshSurfaceBrowser(display,true);status=L"Browser KICK — "+surfaceBrowserPath(browser)+L".";
+    std::filesystem::path highlight;
+    if(delta<0){
+        if(!browser.external&&browser.directory==library)return;
+        auto parent=browser.directory.parent_path();
+        if(parent.empty()||parent==browser.directory)return;
+        if(!browser.external&&!lab::SampleLibrary(library).contains(parent))return;
+        highlight=browser.directory;
+        browser.directory=std::move(parent);
+    }else{
+        if(browser.selected<0||browser.selected>=int(browser.entries.size())||!browser.entries[browser.selected].directory)return;
+        browser.directory=browser.entries[browser.selected].path;
+    }
+    browser.selected=browser.scroll=0;engine.stopPreview();refreshSurfaceBrowser(display,true,highlight);status=L"Browser KICK — "+surfaceBrowserPath(browser)+L".";
 }
 
 void loadSurfaceBrowserSelection(int display){
@@ -782,6 +884,7 @@ void setSurfaceQLink(int display,int knob,double ratio){
     if(binding.module==lab::DisplayModule::Macros){
         selectedMacro=binding.page*4+knob;setMacroValue(selectedMacro,ratio);return;
     }
+    if(binding.module==lab::DisplayModule::Looper){if(knob==0)looperBars=1+int(std::lround(ratio*3));return;}
     if(binding.module==lab::DisplayModule::Swing){if(knob==0){engine.setSequenceSwing(50+int(std::lround(ratio*25)));markProjectDirty();}return;}
     if(binding.module==lab::DisplayModule::FixedVelocity){if(knob==0)fixedVelocity=int(std::lround(ratio*127));return;}
     if(binding.module==lab::DisplayModule::NoteRepeat){if(knob==0)engine.setRepeatDivision(4<<int(std::lround(ratio*3)));return;}
@@ -827,6 +930,7 @@ void turnSurfaceQLink(int display,int knob,int delta){
     if(binding.module==lab::DisplayModule::Macros){
         selectedMacro=binding.page*4+knob;setMacroValue(selectedMacro,macroTargets[selectedMacro].value+delta*.01);return;
     }
+    if(binding.module==lab::DisplayModule::Looper){if(knob==0)looperBars=std::clamp(looperBars+delta,1,4);return;}
     if(binding.module==lab::DisplayModule::Swing){
         if(knob==0){const auto snapshot=engine.snapshot();engine.setSequenceSwing(snapshot.sequences[snapshot.sequence].swing+delta);markProjectDirty();}return;
     }
@@ -1010,8 +1114,10 @@ void activateSurfaceMenu(){
     if(item==8){showSurfaceColorEditor();return;}
     if(item==11){showSurfaceProgram(surface.focusedDisplay);return;}
     if(item==12){showSurfacePadPerform(surface.focusedDisplay);return;}
+    if(item==13){showLooper();return;}
     if(item==15){showSurfaceMidiControl(surface.focusedDisplay);return;}
-    if(item==9||item==10){openSampleEditor();return;}
+    if(item==9){showSampler();return;}
+    if(item==10){openSampleEditor();return;}
     status=L"KICK / "+surfaceMenuLabels[item]+L" sélectionné — module original pas encore relié à cette base Windows.";
 }
 
@@ -1113,13 +1219,16 @@ bool surfaceClick(int x,int y,bool right){
         }
         if(binding.module==lab::DisplayModule::Browser){
             auto& browser=browsers[display];
+            if(surfaceBrowserSourceBox(display).contains(x,y)||surfaceBrowserCategoryBox(display).contains(x,y)){
+                chooseBrowserSource(display,surfaceBrowserSourceBox(display));return true;
+            }
             if(surfaceBrowserPreviousBox(display).contains(x,y)){moveSurfaceBrowserCategory(display,-1);return true;}
             if(surfaceBrowserNextBox(display).contains(x,y)){moveSurfaceBrowserCategory(display,1);return true;}
-            for(int row=0;row<5;++row)if(surfaceBrowserFileBox(display,row).contains(x,y)){const int index=browser.scroll+row;if(index<int(browser.entries.size())){browser.selected=index;if(!right&&browser.auditionMode==1)auditionSurfaceBrowser(display);}if(right)manageLibrary(display,surfaceBrowserFileBox(display,row));return true;}
+            for(int row=0;row<5;++row)if(surfaceBrowserFileBox(display,row).contains(x,y)){const int index=browser.scroll+row;if(index<int(browser.entries.size())){browser.selected=index;if(!right&&browser.auditionMode==1)auditionSurfaceBrowser(display);}if(right){if(browser.external)chooseBrowserSource(display,surfaceBrowserFileBox(display,row));else manageLibrary(display,surfaceBrowserFileBox(display,row));}return true;}
             if(surfaceBrowserModeBox(display).contains(x,y)){browser.auditionMode=(browser.auditionMode+1)%3;if(browser.auditionMode==0)engine.stopPreview();else if(browser.auditionMode==1)auditionSurfaceBrowser(display);status=L"Browser KICK — mode de préécoute "+surfaceBrowserModeName(browser.auditionMode)+L".";return true;}
             if(surfaceBrowserAuditionBox(display).contains(x,y)){if(browser.auditionMode!=0)auditionSurfaceBrowser(display);return true;}
             if(surfaceBrowserLoadBox(display).contains(x,y)){loadSurfaceBrowserSelection(display);return true;}
-            if(surfaceBrowserManageBox(display).contains(x,y)){manageLibrary(display,surfaceBrowserManageBox(display));return true;}
+            if(surfaceBrowserManageBox(display).contains(x,y)){if(browser.external)chooseBrowserSource(display,surfaceBrowserManageBox(display));else manageLibrary(display,surfaceBrowserManageBox(display));return true;}
             return true;
         }
         if(binding.module==lab::DisplayModule::Inserts){
@@ -1336,6 +1445,8 @@ bool maschineClick(int x,int y,bool right){
     }
     for(int index=0;index<8;++index)if(transportBox(index).contains(x,y)){
         if(index==4)dispatch({lab::SurfaceAction::PlayPause});
+        else if(index==0)restartPattern();
+        else if(index==2)tapTempo();
         else if(index==1)showSurfaceEditOperations();
         else if(index==3)cycleRecordQuantize();
         else if(index==5)toggleRecord();
@@ -1397,6 +1508,7 @@ void paintSurfaceKnob(HDC dc,int display,int knob,const lab::Snapshot& snapshot)
         ratio=surfaceEventRatio(surfaceStepEvent(snapshot,binding.module==lab::DisplayModule::Events?binding:stepEventBinding()),knob);assigned=true;
     }
     else if(binding.module==lab::DisplayModule::Macros){const auto& target=macroTargets[binding.page*4+knob];ratio=target.value;assigned=validMacroTarget(snapshot,target);}
+    else if(binding.module==lab::DisplayModule::Looper){ratio=(looperBars-1)/3.;assigned=knob==0;}
     else if(binding.module==lab::DisplayModule::Swing){ratio=(snapshot.sequences[snapshot.sequence].swing-50)/25.;assigned=knob==0;}
     else if(binding.module==lab::DisplayModule::FixedVelocity){ratio=fixedVelocity/127.;assigned=knob==0;}
     else if(binding.module==lab::DisplayModule::NoteRepeat){ratio=std::log2(snapshot.repeatDivision/4.)/3.;assigned=knob==0;}
@@ -1462,6 +1574,20 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
                 first=fixedVelocity?L"VÉLOCITÉ FIXE · "+number(fixedVelocity):L"VÉLOCITÉ MIDI ACTIVE";
                 second=L"P1 règle la valeur de 1 à 127. 0 rétablit la vélocité du jeu.";
                 third=L"Les événements déjà enregistrés restent à leur valeur.";
+            }else if(binding.module==lab::DisplayModule::Sampler){
+                title=L"SAMPLER · ENTRÉE AUDIO";
+                first=waveInput.recording()?L"ENREGISTREMENT":waveInput.frames()>0?L"PRISE DISPONIBLE":L"PRÊT";
+                first+=L" · "+number(waveInput.frames()/lab::Rate)+L" s";
+                second=inputDeviceName();
+                third=L"REC / STOP capture jusqu’à 60 secondes. SAUVER WAV et CHARGER PAD écrivent dans samples / Enregistrements.";
+            }else if(binding.module==lab::DisplayModule::Looper){
+                const auto capture=engine.loopCaptureInfo();
+                title=L"LOOPER · SORTIE KICK";
+                const std::array<const wchar_t*,4> states={L"PRÊT",L"ATTENTE DU DÉBUT DE MESURE",L"ENREGISTREMENT",L"PRISE DISPONIBLE"};
+                first=states[int(capture.state)];
+                if(capture.total)first+=L" · "+number(100*capture.frames/capture.total)+L" %";
+                second=L"P1 · "+number(looperBars)+L" mesure(s)     REVERSE "+std::wstring(looperReverse?L"ON":L"OFF");
+                third=L"REC prend le mix. OVERDUB ajoute une prise. SAUVER crée le WAV dans samples / Enregistrements.";
             }else if(binding.module==lab::DisplayModule::Swing){
                 title=L"SWING · PATTERN "+number(snapshot.sequence+1);
                 first=number(snapshot.sequences[snapshot.sequence].swing)+L" %";
@@ -1581,7 +1707,7 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
     if(binding.module==lab::DisplayModule::Browser){
         const auto& browser=browsers[display];
         text(dc,{box.x+14,box.y+9,290,24},L"ÉCRAN "+std::wstring(display?L"B":L"A")+L"  ·  BROWSER  ·  PAD "+padName(binding.pad),12,focused?accent:muted,FW_SEMIBOLD);
-        text(dc,{box.x+310,box.y+9,130,24},number(int(browser.entries.size()))+L" élément(s)",9,muted,FW_NORMAL,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
+        button(dc,surfaceBrowserSourceBox(display),browser.external?L"SOURCE · PC":L"SOURCE · SAMPLES");
         fill(dc,{box.x+14,box.y+39,box.w-28,1},RGB(34,48,57));
         button(dc,surfaceBrowserPreviousBox(display),L"<");button(dc,surfaceBrowserCategoryBox(display),surfaceBrowserPath(browser),true);button(dc,surfaceBrowserNextBox(display),L">");
         for(int row=0;row<5;++row){auto b=surfaceBrowserFileBox(display,row);const int index=browser.scroll+row;const bool selectedFile=index==browser.selected&&index<int(browser.entries.size());
@@ -1589,7 +1715,7 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
             const bool directory=index<int(browser.entries.size())&&browser.entries[index].directory;const std::wstring name=index<int(browser.entries.size())?(directory?L"[DOSSIER]  ":L"")+browser.entries[index].path.filename().wstring():(row==0&&browser.entries.empty()?L"Dossier vide":L"");
             text(dc,{b.x+10,b.y,b.w-20,b.h},name,10,selectedFile?bg:(browser.entries.empty()?muted:ink),selectedFile?FW_SEMIBOLD:FW_NORMAL);
         }
-        const bool directory=browser.selected>=0&&browser.selected<int(browser.entries.size())&&browser.entries[browser.selected].directory;button(dc,surfaceBrowserModeBox(display),surfaceBrowserModeName(browser.auditionMode),browser.auditionMode>0);button(dc,surfaceBrowserAuditionBox(display),L"Écouter",browser.auditionMode>0&&!directory);button(dc,surfaceBrowserLoadBox(display),directory?L"Ouvrir":L"Charger",!browser.entries.empty());button(dc,surfaceBrowserManageBox(display),libraryImport.valid()?L"Import en cours":L"Gérer");
+        const bool directory=browser.selected>=0&&browser.selected<int(browser.entries.size())&&browser.entries[browser.selected].directory;button(dc,surfaceBrowserModeBox(display),surfaceBrowserModeName(browser.auditionMode),browser.auditionMode>0);button(dc,surfaceBrowserAuditionBox(display),L"Écouter",browser.auditionMode>0&&!directory);button(dc,surfaceBrowserLoadBox(display),directory?L"Ouvrir":L"Charger",!browser.entries.empty());button(dc,surfaceBrowserManageBox(display),libraryImport.valid()?L"Import en cours":browser.external?L"Source":L"Gérer");
         return;
     }
     if(binding.module==lab::DisplayModule::Chords){
@@ -1745,7 +1871,7 @@ std::wstring surfaceSoftLabel(int display,int soft,const lab::Snapshot& snapshot
     if(module==lab::DisplayModule::Mixer){const int track=mixerTrackFor(display,soft);const auto& data=snapshot.sequences[snapshot.sequence].tracks[track];return (data.mute?L"M ":data.solo?L"S ":data.armed?L"R ":L"")+number(track+1);}
     if(module==lab::DisplayModule::PadMixer){const int pad=padMixerPadFor(display,soft);return (snapshot.edits[pad].mute?L"M ":L"")+padName(pad);}
     if(module==lab::DisplayModule::PadMute){const int pad=display*8+soft;return (snapshot.edits[pad].mute?L"M ":L"")+padName(pad);}
-    if(module==lab::DisplayModule::Browser)return std::array<std::wstring,4>{L"RETOUR",L"ÉCOUTER",L"CHARGER",L"GÉRER"}[soft];
+    if(module==lab::DisplayModule::Browser)return std::array<std::wstring,4>{L"RETOUR",L"ÉCOUTER",L"CHARGER",L"SOURCE"}[soft];
     if(module==lab::DisplayModule::Keygroups)return std::array<std::wstring,4>{L"CHARGER WAV",L"BROWSER",L"ÉCOUTER",L"PROGRAMS"}[soft];
     if(module==lab::DisplayModule::Programs)return display==0?std::array<std::wstring,4>{L"ASSIGNER",L"NOUVEAU",L"DUPLIQUER",L"SUPPRIMER"}[soft]:std::array<std::wstring,4>{L"CHARGER KIT",L"SAUVER KIT",L"PAD EDIT",L"NOUV. KEYGROUP"}[soft];
     if(module==lab::DisplayModule::Inserts)return L"SLOT "+number(soft+1);
@@ -1757,6 +1883,8 @@ std::wstring surfaceSoftLabel(int display,int soft,const lab::Snapshot& snapshot
     if(module==lab::DisplayModule::ListEdit)return display==0?std::array<std::wstring,4>{L"PRÉC.",L"SUIV.",L"INSÉRER",L"SUPPRIMER"}[soft]:std::array<std::wstring,4>{L"LENGTH",L"VELOCITY",L"PROB.",L"RATCHET"}[soft];
     if(module==lab::DisplayModule::ColorEditor)return display==0?std::array<std::wstring,4>{L"COLOR",colorAllPads?L"ALL PADS":L"SINGLE",L"EMPTY",L"PAD OFF"}[soft]:std::array<std::wstring,4>{L"PAD ON",L"NEXT PAD",L"APPLY",L"DEFAULT"}[soft];
     if(module==lab::DisplayModule::EditOperations)return display==0?std::array<std::wstring,4>{L"SOURCE",L"DEST.",L"COPY",L"DELETE"}[soft]:std::array<std::wstring,4>{L"CURRENT",L"FULL TRACK",L"BAR",L"ERASE"}[soft];
+    if(module==lab::DisplayModule::Sampler)return std::array<std::wstring,4>{L"ENTRÉE",L"REC / STOP",L"SAUVER WAV",L"CHARGER PAD"}[soft];
+    if(module==lab::DisplayModule::Looper)return std::array<std::wstring,4>{L"REC / ANNULER",L"OVERDUB",L"REVERSE",L"SAUVER WAV"}[soft];
     if(module==lab::DisplayModule::Macros)return std::array<std::wstring,4>{L"M1–4 / M5–8",L"LIER FX",L"MIDI LEARN",L"DÉLIER FX"}[soft];
     if(module==lab::DisplayModule::NoteRepeat)return std::array<std::wstring,4>{L"1/4",L"1/8",L"1/16",L"1/32"}[soft];
     if(module==lab::DisplayModule::FixedVelocity)return std::array<std::wstring,4>{L"OFF",L"64",L"96",L"127"}[soft];
@@ -1775,7 +1903,7 @@ void activateSurfaceSoft(int display,int soft,int bank=-1){
     if(module==lab::DisplayModule::PadMixer){showSurfacePadMixer();const int pad=padMixerPadFor(display,soft);selectPad(pad);if(surface.shift)toggleProgramPadMute(pad);status=L"Pad "+padName(pad)+(surface.shift?L" : mute basculé.":L" sélectionné dans le Pad Mixer.");return;}
     if(module==lab::DisplayModule::PadMute){const int pad=display*8+soft;selectPad(pad);toggleProgramPadMute(pad);return;}
     if(module==lab::DisplayModule::TrackMute){const int track=display*8+soft;selectTrack(track);if(surface.shift)toggleTrackSolo(track);else toggleTrackMute(track);return;}
-    if(module==lab::DisplayModule::Browser){if(soft==0)moveSurfaceBrowserCategory(display,-1);else if(soft==1)auditionSurfaceBrowser(display);else if(soft==2)loadSurfaceBrowserSelection(display);else manageLibrary(display,surfaceSoftButtonBox(display,soft));return;}
+    if(module==lab::DisplayModule::Browser){if(soft==0)moveSurfaceBrowserCategory(display,-1);else if(soft==1)auditionSurfaceBrowser(display);else if(soft==2)loadSurfaceBrowserSelection(display);else chooseBrowserSource(display,surfaceSoftButtonBox(display,soft));return;}
     if(module==lab::DisplayModule::Keygroups){
         if(soft==3){showSurfacePrograms();return;}
         const auto snapshot=engine.snapshot();
@@ -1805,6 +1933,8 @@ void activateSurfaceSoft(int display,int soft,int bank=-1){
     if(module==lab::DisplayModule::ListEdit){if(display==0){if(soft==0)moveListEditSelection(-1);else if(soft==1)moveListEditSelection(1);else if(soft==2)insertListEditEvent();else deleteListEditEvent();}return;}
     if(module==lab::DisplayModule::ColorEditor){auto snapshot=engine.snapshot();if(display==0){if(soft==0)turnSurfaceQLink(0,0,1);else if(soft==1){colorAllPads=!colorAllPads;}else if(soft==2)setSurfaceColorRatio(0,2,snapshot.programs[snapshot.program].emptyPadColor==lab::EmptyPadColorMode::Dim?0.:1.);else setSurfaceColorRatio(0,3,snapshot.programs[snapshot.program].padOffColor==lab::PadOffColorMode::Dim?0.:1.);}else {if(soft==0)turnSurfaceQLink(1,0,1);else if(soft==1){selectPad((selected+1)%lab::Pads);}else if(soft==2)applySurfaceColor(selected);else {engine.resetProgramPadColors();colorSelection=3;markProjectDirty();status=L"Color Editor — couleur KICK par défaut appliquée aux seize pads.";}}return;}
     if(module==lab::DisplayModule::EditOperations){if(display==0){if(soft==0){editPadRole=0;selectPad(editSourcePad);}else if(soft==1){editPadRole=1;selectPad(editDestinationPad);}else if(soft==2)copyEditPad();else deleteEditPad();}else {auto snapshot=engine.snapshot();if(soft==0){eraseSequence=snapshot.sequence;eraseTrack=stepTrack;const int total=snapshot.sequences[eraseSequence].bars*lab::Steps;eraseStartStep=std::clamp(eraseStartStep,0,total-1);eraseEndStep=std::clamp(eraseEndStep,eraseStartStep,total-1);}else if(soft==1){eraseStartStep=0;eraseEndStep=snapshot.sequences[eraseSequence].bars*lab::Steps-1;}else if(soft==2){eraseSequence=snapshot.sequence;eraseStartStep=snapshot.viewBar*lab::Steps;eraseEndStep=std::min(snapshot.sequences[eraseSequence].bars*lab::Steps-1,eraseStartStep+lab::Steps-1);}else eraseEditNotes();}return;}
+    if(module==lab::DisplayModule::Sampler){runSamplerAction(soft);return;}
+    if(module==lab::DisplayModule::Looper){runLooperAction(soft);return;}
     if(module==lab::DisplayModule::Macros){
         auto& page=surface.displays[display].page;
         if(soft==0){page=1-page;selectedMacro=page*4;}
@@ -1915,9 +2045,9 @@ void paintMaschineControls(HDC dc,const lab::Snapshot& snapshot){
         text(dc,{box.x+8,box.y+52,box.w-16,18},sub,9,hot||editingColors?RGB(40,46,50):muted,FW_NORMAL,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
     }
 
-    hardwareButton(dc,transportBox(0),L"RESTART",L"Loop",false,false);
+    hardwareButton(dc,transportBox(0),L"RESTART",L"Début",false,true);
     hardwareButton(dc,transportBox(1),L"ERASE",L"Replace",focusedModule==lab::DisplayModule::EditOperations,true);
-    hardwareButton(dc,transportBox(2),L"TAP",L"Metro",false,false);
+    hardwareButton(dc,transportBox(2),L"TAP",L"Tempo",false,true);
     hardwareButton(dc,transportBox(3),L"FOLLOW",L"Grid "+recordQuantizeName(),false,true);
     hardwareButton(dc,transportBox(4),snapshot.playing?L"PAUSE":L"PLAY",L"",snapshot.playing);
     hardwareButton(dc,transportBox(5),L"REC",recordArmed?(snapshot.playing?L"Recording ":L"Armed ")+recordQuantizeName():L"Count-in",recordArmed,true);
@@ -1955,7 +2085,7 @@ void paintBrandPanel(HDC dc,const lab::Snapshot& snapshot){
     round(dc,identity,RGB(11,17,27),RGB(42,69,88));fill(dc,{identity.x+8,identity.y+7,identity.w-16,2},accent);
     text(dc,{identity.x+8,identity.y+12,identity.w-16,52},L"KICK",36,ink,FW_BOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
     text(dc,{identity.x+8,identity.y+62,identity.w-16,18},L"ANKS Labs",12,accent,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
-    text(dc,{identity.x+8,identity.y+82,identity.w-16,14},L"0.31.0",9,muted,FW_NORMAL,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    text(dc,{identity.x+8,identity.y+82,identity.w-16,14},L"1.0.0",9,muted,FW_NORMAL,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
 
     round(dc,controls,RGB(11,17,27),RGB(42,69,88));
     for(int macro=0;macro<8;++macro){const auto box=brandMacroBox(macro);const int cx=box.x+box.w/2,cy=box.y+23;const auto& target=macroTargets[macro];HBRUSH brush=CreateSolidBrush(themeButtons);HPEN edge=CreatePen(PS_SOLID,2,target.pad>=0?accent:line);auto oldB=SelectObject(dc,brush),oldP=SelectObject(dc,edge);Ellipse(dc,cx-15,cy-15,cx+15,cy+15);SelectObject(dc,oldB);SelectObject(dc,oldP);DeleteObject(brush);DeleteObject(edge);const double angle=(-135.+270.*std::clamp(target.value,0.,1.))*3.141592653589793/180.;HPEN marker=CreatePen(PS_SOLID,2,target.pad>=0?accent:muted);oldP=SelectObject(dc,marker);MoveToEx(dc,cx,cy,nullptr);LineTo(dc,cx+int(std::cos(angle)*11),cy+int(std::sin(angle)*11));SelectObject(dc,oldP);DeleteObject(marker);text(dc,{box.x,box.y+40,box.w,14},L"M"+number(macro+1),8,target.pad>=0?ink:muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);}

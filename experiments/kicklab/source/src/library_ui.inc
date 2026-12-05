@@ -152,8 +152,41 @@ void pollLibraryImport(){
     if(!result.error.empty())status+=L" · "+result.error;
 }
 
+void setBrowserSource(int display,bool external,const std::filesystem::path& directory){
+    auto& browser=browsers[display];
+    (browser.external?browser.externalDirectory:browser.libraryDirectory)=browser.directory;
+    browser.external=external;
+    browser.directory=directory;
+    browser.entries.clear();
+    browser.scroll=browser.selected=0;
+    engine.stopPreview();
+    refreshSurfaceBrowser(display,false);
+    status=L"Browser · "+surfaceBrowserPath(browser);
+}
+
+void chooseBrowserSource(int display,Box anchor){
+    auto& browser=browsers[display];
+    HMENU menu=CreatePopupMenu();
+    if(!menu)return;
+    AppendMenuW(menu,MF_STRING|(browser.external?0:MF_CHECKED),1,L"Bibliothèque KICK (samples)");
+    AppendMenuW(menu,MF_STRING,2,L"Choisir un dossier sur ce PC…");
+    if(!browser.external)AppendMenuW(menu,MF_STRING,3,L"Gérer la bibliothèque…");
+    POINT point{anchor.x*width/DesignWidth,(anchor.y+anchor.h)*height/DesignHeight};
+    ClientToScreen(window,&point);
+    const int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,window,nullptr);
+    DestroyMenu(menu);
+    if(choice==1&&browser.external)setBrowserSource(display,false,browser.libraryDirectory);
+    if(choice==2){
+        const auto initial=browser.external?browser.directory:browser.externalDirectory;
+        const auto folder=chooseLibraryFolder(L"Choisis un dossier de samples sur ce PC",initial);
+        if(!folder.empty())setBrowserSource(display,true,folder);
+    }
+    if(choice==3&&!browser.external)manageLibrary(display,anchor);
+}
+
 void manageLibrary(int display,Box anchor){
     auto& browser=browsers[display];
+    if(browser.external)return;
     const bool selectedEntry=browser.selected>=0&&browser.selected<int(browser.entries.size());
     const auto entry=selectedEntry?browser.entries[browser.selected]:BrowserEntry{};
     const UINT busy=libraryImport.valid()?MF_GRAYED:0;

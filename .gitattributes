@@ -1,2 +1,5 @@
 # Preserve the exact bytes used by the provenance manifest on Windows too.
 upstream/** -text
+
+# PDF manuals are binary release artifacts.
+*.pdf binary
