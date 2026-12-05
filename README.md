@@ -6,7 +6,7 @@ Portage communautaire indépendant à partir du code source de Behringer KICK (M
 
 **Windows 10/11 x64 · Version 0.30.0 Preview · Sans installation**
 
-[**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v0.30.0-preview/KickLab-Windows-x64-0.30.0-preview.zip) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.30.0-preview) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
+[**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v0.30.0-preview/KickLab-Windows-x64-0.30.0-preview.zip) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-0.30.0-Mode-emploi-FR.pdf) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v0.30.0-preview) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
 ## Sommaire
 
@@ -32,9 +32,9 @@ Portage communautaire indépendant à partir du code source de Behringer KICK (M
 
 ## Commandes de la surface
 
-![Surface Windows de KICK avec deux écrans, huit potentiomètres et seize pads](experiments/kicklab/APERCU-MASCHINE-PLUS.png)
+![Interface de KICK 0.30.0 avec deux écrans, huit potentiomètres, seize pads et la colonne ANKS Labs](experiments/kicklab/APERCU-MASCHINE-PLUS.png)
 
-*Aperçu de la disposition de la surface Windows.*
+*Capture du build Windows public de KICK 0.30.0 Preview.*
 
 | Commande | Fonction |
 | --- | --- |

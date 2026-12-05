@@ -16,9 +16,9 @@ La version 0.26.0 enregistre la durée des notes jouées en **Keyboard** ou sur 
 
 La version 0.22.0 termine le lot d’édition **Step/Maschine** : les deux écrans affichent la piste, la mesure d’édition fixe, la tête de lecture et les 16 steps ; Bar 1–4, Follow, Track −/+, Copy/Paste/Duplicate/Clear Bar restent disponibles pendant Play. Les neuf emplacements vides deviennent 18 raccourcis contextuels pour Step, Pad/Kit, Pattern et Mixer. KICKMIDI 6 conserve le comportement Toggle/Gate, les Q-Links absolus travaillent par pas précis, et seule la page de pads active pilote KICK. Le Track Mixer distingue maintenant le gain du pad du niveau de piste et remet ses crêtes à zéro après un changement de gain.
 
-![Surface KICK Windows organisée pour Maschine+](APERCU-MASCHINE-PLUS.png)
+[Télécharger le mode d’emploi de KICK 0.30.0 en PDF](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-0.30.0-Mode-emploi-FR.pdf)
 
-![Éditeur de sample et effets par pad](APERCU-SAMPLE.png)
+![Capture de la surface du build Windows public de KICK 0.30.0 Preview](APERCU-MASCHINE-PLUS.png)
 
 ## Pour essayer
 
