@@ -185,3 +185,9 @@ KICK is a portable Windows x64 drum sampler and sequencer based on the published
 Le portage KICK est distribué sous **AGPL-3.0-or-later**. Les composants tiers Airwindows et AudioFile conservent leurs licences MIT. [Texte de la licence](experiments/kicklab/source/LICENSE) · [Mentions tierces](experiments/kicklab/NOTICES.txt)
 
 Projet communautaire indépendant maintenu par [ANKS Labs](https://github.com/olivershadd-star). Behringer, Music Tribe, Native Instruments, Maschine, Akai et Ableton sont les marques de leurs détenteurs respectifs.
+
+## Attribution / Paternité
+
+**Aniki Shad / ANKS Labs — Berhinger-Kick.** Si vous réutilisez les contributions originales d'ANKS Labs lorsque la licence le permet, merci de citer leur auteur et [le projet source](https://github.com/olivershadd-star/Berhinger-Kick). Respectez les licences et crédits des tiers. Cette mention ne change pas la licence du dépôt.
+
+If you reuse original ANKS Labs contributions where permitted, please credit **Aniki Shad / ANKS Labs** and link to the original project. Preserve third-party notices and applicable licences. This notice does not grant additional rights or change the project's licence.
