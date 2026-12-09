@@ -142,6 +142,7 @@ public:
     lab::Engine engine;lab::SurfaceState surface;AudioOutput audio{engine};HWND window{};std::filesystem::path base,library,kitLibrary,midiProfile,portableMidiProfile,midiDeviceSettings,midiProfileSource,currentProject,appearanceDirectory,appearanceSettings,wallpaperPath;
     std::array<BrowserState,lab::SurfaceDisplays> browsers{};
     int selected=0,tab=0;bool smoke=false,smokeFailed=false;int smokeStep=0;ULONGLONG smokeDeadline=0;UINT audioId=WAVE_MAPPER;std::array<MidiPort,8> midiPorts{};int midiId=-1;
+    std::ofstream smokeTrace;
     int songChoice=0,songRepeats=1,songSelected=0,programSelected=0;
     std::array<lab::MidiCcBinding,lab::SurfaceMidiQLinks> midiQlinks{};std::array<lab::MidiPadBinding,lab::SurfaceMidiPads> midiPads{};std::array<lab::MidiCommandBinding,lab::MidiCommandCount> midiCommands{};int midiLearnTarget=-1,midiLearnPad=-1,midiLearnCommand=-1;unsigned midiLastPacked=0;unsigned midiMessageCount=0;bool midiProfileLoaded=false;std::wstring preferredMidiDevice;
     std::array<lab::MidiPadBinding,8> lpdPads{};std::array<lab::MidiCcBinding,8> lpdKnobs{};std::array<MacroTarget,8> macroTargets{};std::filesystem::path lpdProfile;int lpdLearnPad=-1,lpdLearnKnob=-1,lastEffectPad=-1,lastEffectSlot=-1,lastEffectParameter=-1;
@@ -936,6 +937,9 @@ public:
         // Exercise the real Win32 mouse route rather than merely opening the
         // window. This catches regressions in hit testing, Pad/KICK switching,
         // Step context commands, and the graphical sequencer's shared data.
+        if(smokeStep==0)smokeTrace.open(base/L"smoke-trace.txt",std::ios::trunc);
+        smokeTrace<<"Step "<<smokeStep<<std::endl;
+        const bool failedBefore=smokeFailed;
         switch(smokeStep++){
         case 0:smokeClick(136,345);break;              // KICK
         case 1:smokeClick(832,436);break;              // Pad Mode
@@ -979,6 +983,7 @@ public:
         case 29:smokeTestExternalBrowser();break;
         default:break;
         }
+        if(!failedBefore&&smokeFailed)smokeTrace<<"Assertion failed at step "<<(smokeStep-1)<<std::endl;
     }
     void fill(HDC dc,Box b,COLORREF c){auto r=b.rect();HBRUSH brush=CreateSolidBrush(c);FillRect(dc,&r,brush);DeleteObject(brush);}
     void round(HDC dc,Box b,COLORREF c,COLORREF edge=line){HBRUSH brush=CreateSolidBrush(c);HPEN pen=CreatePen(PS_SOLID,1,edge);auto oldB=SelectObject(dc,brush),oldP=SelectObject(dc,pen);RoundRect(dc,b.x,b.y,b.x+b.w,b.y+b.h,12,12);SelectObject(dc,oldB);SelectObject(dc,oldP);DeleteObject(brush);DeleteObject(pen);}
@@ -1081,7 +1086,7 @@ case MM_WIM_DATA:{
     if(result!=MMSYSERR_NOERROR)app->status=L"Capture interrompue par le pilote audio.";
     InvalidateRect(h,nullptr,FALSE);return 0;
 }
-case WM_DESTROY:app->waveInput.stop(h);KillTimer(h,1);app->closeMidi();app->audio.stop();PostQuitMessage(app->smokeFailed?2:0);return 0;
+case WM_DESTROY:app->waveInput.stop(h);KillTimer(h,1);app->closeMidi();app->audio.stop();if(app->smoke)app->smokeTrace<<(app->smokeFailed?"Failed":"Passed")<<std::endl;PostQuitMessage(app->smokeFailed?2:0);return 0;
 }return DefWindowProcW(h,msg,w,l);}
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR command,int show){
@@ -1092,10 +1097,10 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR command,int show){
         auto setDpi=reinterpret_cast<SetDpiContext>(GetProcAddress(GetModuleHandleW(L"user32.dll"),"SetProcessDpiAwarenessContext"));
         if(!setDpi||!setDpi(reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-4))))SetProcessDPIAware();
         App app;app.smoke=std::wstring(command).find(L"--smoke-test")!=std::wstring::npos;
-        if(app.smoke)app.smokeDeadline=GetTickCount64()+2500;
+        if(app.smoke)app.smokeDeadline=GetTickCount64()+8000;
         WNDCLASSW c{};c.style=CS_DBLCLKS;c.hInstance=instance;c.lpfnWndProc=procedure;c.lpszClassName=L"KickLabWindow";c.hCursor=LoadCursor(nullptr,IDC_ARROW);c.hIcon=LoadIcon(nullptr,IDI_APPLICATION);RegisterClassW(&c);
         RECT r{0,0,DesignWidth,DesignHeight};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
         HWND h=CreateWindowExW(0,c.lpszClassName,L"KICK Lab " KICKLAB_VERSION,WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,&app);
-        if(!h)throw std::runtime_error("Impossible de créer la fenêtre Windows.");ShowWindow(h,show);UpdateWindow(h);MSG m;BOOL result;while((result=GetMessageW(&m,nullptr,0,0))>0){TranslateMessage(&m);DispatchMessageW(&m);}return result<0?1:0;
+        if(!h)throw std::runtime_error("Impossible de créer la fenêtre Windows.");ShowWindow(h,show);UpdateWindow(h);MSG m;BOOL result;while((result=GetMessageW(&m,nullptr,0,0))>0){TranslateMessage(&m);DispatchMessageW(&m);}return result<0?1:static_cast<int>(m.wParam);
     }catch(const std::exception& e){MessageBoxW(nullptr,wide(e.what()).c_str(),L"KICK Lab",MB_OK|MB_ICONERROR);return 1;}
 }

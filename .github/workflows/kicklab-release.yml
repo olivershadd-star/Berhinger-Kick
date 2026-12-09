@@ -38,7 +38,10 @@ jobs:
         run: |
           $app = "build/incremental-port/Release/KickLab.exe"
           $process = Start-Process $app -ArgumentList "--smoke-test" -PassThru -Wait
+          $trace = "build/incremental-port/Release/smoke-trace.txt"
+          if (Test-Path $trace) { Get-Content $trace }
           if ($process.ExitCode -ne 0) { throw "KickLab UI exited with $($process.ExitCode)" }
+          if (!(Test-Path $trace) -or (Get-Content $trace -Tail 1) -ne "Passed") { throw "KickLab did not complete the UI test." }
 
       - name: Assemble portable ZIP
         id: package
