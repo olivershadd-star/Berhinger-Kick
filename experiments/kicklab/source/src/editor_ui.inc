@@ -49,7 +49,7 @@ void runSampleEditorAction(int index){
         const auto snapshot=engine.snapshot();
         const auto& edit=snapshot.edits[selected];
         const std::wstring stretch=L"Étirement "+decimal(edit.sourceBpm,1)+L" → "+
-            decimal(snapshot.playbackTempo(),1)+L" BPM (hauteur préservée)";
+            decimal(snapshot.tempoAtBar(snapshot.sequence,snapshot.playing?snapshot.playBar:snapshot.viewBar),1)+L" BPM (hauteur préservée)";
         const wchar_t* labels[]={L"Supprimer la région",L"Silencer la région",
             L"Normaliser la région",L"Convertir la région en mono",stretch.c_str()};
         for(int item=0;item<5;++item)AppendMenuW(menu,MF_STRING,item+1,labels[item]);

@@ -275,7 +275,7 @@ class PadPlayback : public SampleVoice {
         uint64_t token=0, age=0;
         int pitch=0, gate=0, ratchets=0;
         double velocity=1., interval=0., untilRatchet=0.;
-        bool reverse=false, extendedPitch=false, waiting=false, rendered=false, releasePending=false;
+        bool reverse=false, extendedPitch=false, waiting=false, rendered=false, releasePending=false,region=false;
         void prepare(){AudioPlayback::prepareToPlay(lab::Rate,lab::Block);}
         void start(){
             waiting=false;
@@ -284,7 +284,7 @@ class PadPlayback : public SampleVoice {
         }
         void clear(){
             stop();borrowFile(nullptr);source=nullptr;token=0;
-            gate=ratchets=0;waiting=rendered=releasePending=false;
+            gate=ratchets=0;waiting=rendered=releasePending=region=false;
         }
     };
 public:
@@ -298,6 +298,8 @@ public:
         if(edit.release<=0)tail=effects->tailBlocks();
     }
     void stopMelody(){for(auto& voice:voices)voice.clear();}
+    void stopRegions(){for(auto& voice:voices)if(voice.region)voice.clear();}
+    void pauseRegions(bool paused){regionsPaused=paused;}
     void stop()override{SampleVoice::stop();stopMelody();tail=0;melodyTail=false;}
     void resetMix(){stop();gain=edit.gain;}
     void setTrackMix(double level,double pan){trackLevel=std::clamp(level,0.,1.);trackPan=std::clamp(pan,-1.,1.);}
@@ -312,9 +314,10 @@ public:
         return SampleVoice::progress();
     }
     void triggerMelody(const AudioFile<float>* source,int pitch,double velocity,bool reverse,
-                       uint64_t token,const lab::StepEvent& event,double interval,bool extendedPitch){
+                       uint64_t token,const lab::StepEvent& event,double interval,bool extendedPitch,
+                       const lab::AudioRegion* region=nullptr){
         auto voice=std::find_if(voices.begin(),voices.end(),[&](const auto& candidate){
-            return candidate.source&&!token&&!candidate.token&&candidate.pitch==pitch;
+            return !region&&!candidate.region&&candidate.source&&!token&&!candidate.token&&candidate.pitch==pitch;
         });
         if(voice==voices.end())voice=std::find_if(voices.begin(),voices.end(),[](const auto& candidate){return !candidate.source;});
         if(voice==voices.end())voice=std::min_element(voices.begin(),voices.end(),[](const auto& a,const auto& b){return a.age<b.age;});
@@ -324,6 +327,13 @@ public:
         voice->gate=token?0:event.length;voice->ratchets=token?0:event.ratchet-1;
         voice->interval=voice->untilRatchet=interval;
         voice->waiting=token&&edit.samplePlay==lab::SamplePlayType::NoteOff;
+        if(region){
+            voice->region=true;
+            voice->edit.start+=region->offset*(edit.end-edit.start);
+            voice->edit.loopSync=false;
+            voice->edit.release=.018;
+            voice->velocity=region->level;
+        }
         if(!voice->waiting)voice->start();
     }
     void releaseMelody(uint64_t token){
@@ -339,7 +349,8 @@ public:
         }
     }
     void advanceMelodyGates(){
-        for(auto& voice:voices)if(voice.gate>0&&--voice.gate==0&&voice.edit.samplePlay==lab::SamplePlayType::NoteOn)voice.release();
+        for(auto& voice:voices)
+            if(voice.gate>0&&--voice.gate==0&&(voice.region||voice.edit.samplePlay==lab::SamplePlayType::NoteOn))voice.release();
     }
 protected:
     void prepareToPlay(uint32_t rate,uint32_t block)override{
@@ -353,7 +364,7 @@ protected:
         float* scratchChannels[2]={scratch[0].data(),scratch[1].data()};
         bool mixedMelody=false;
         for(auto& voice:voices){
-            if(!voice.source||voice.waiting)continue;
+            if(!voice.source||voice.waiting||(voice.region&&regionsPaused))continue;
             if(voice.rendered&&voice.ratchets>0){
                 voice.untilRatchet-=lab::Block;
                 while(voice.ratchets>0&&voice.untilRatchet<=0){
@@ -398,4 +409,5 @@ private:
     float meterPeak=0;
     int tail=0;
     bool melodyTail=false;
+    bool regionsPaused=false;
 };

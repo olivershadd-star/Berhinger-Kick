@@ -48,3 +48,13 @@ Le port complet conservé sur `port/kick-original-windows` reste un inventaire u
 | Étirement | [Commande Time Stretch](../upstream/0700-AAM/Kick/modules/engine/audio_engine/engine/mt_sample_editor_interface.cpp) | Le traitement publié renvoie `false`. Le portage calcule une copie hors ligne par recouvrement corrélé des formes d’onde, à la durée du tempo actif. |
 
 Les pistes Audio à régions, les Programs MIDI de sortie, les signatures et changements de tempo dans une même séquence, le décalage d’événements hors grille, le Warp en temps réel, l’affectation des tranches en une opération, le mapping général des Q-Links, la modulation des voix et les bus d’envoi restent à porter. Le catalogue utilisateur reste fixé à 100 effets.
+
+## 1.2.0 preview
+
+| Fonction | Référence publiée | Portage Windows |
+|---|---|---|
+| Régions Audio | [MTAudioProgram](../upstream/0700-AAM/Kick/modules/engine/audio_program/source/mt_audio_audio_program.cpp) | Jusqu’à 32 régions par séquence, placées en pas et liées aux WAV des pads du Program. Début source, durée, gain, chevauchement, mixage et export WAV. |
+| Sortie MIDI | [MTMidiProgram](../upstream/0700-AAM/Kick/modules/engine/audio_program/source/mt_audio_midi_program.cpp) | Program pour un instrument externe, canal et note du premier pad configurables. Sortie WinMM choisie dans Settings, relâchement des notes au Stop. |
+| Mesures et signatures | [MTTempoMgr](../upstream/0700-AAM/Kick/modules/engine/audio_engine/engine/mt_audio_transport.cpp) | Treize signatures et repères BPM à la mesure. Transport, Song, grille et export calculent la durée au tempo actif. |
+
+Il reste le placement hors grille, le Warp en temps réel, l’affectation directe des tranches, le mapping général des Q-Links, la modulation et le routage des bus. Le modèle Windows affecte encore un Program actif par séquence.

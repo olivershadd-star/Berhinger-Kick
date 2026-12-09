@@ -336,6 +336,134 @@ void testClipProgram(const std::filesystem::path& directory){
     check(engine.snapshot().programs[0].type==ProgramType::Clip&&engine.snapshot().programs[0].clipLaunchDivision==1&&
           engine.snapshot().edits[0].samplePlay==SamplePlayType::NoteOn,"kit lost Clip setup");
 }
+
+void testBarTiming(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    engine.setSequenceBars(3);
+    engine.toggle(0,15);
+    engine.setTimeSignature(2); // 3/4, played as twelve sixteenth notes
+    engine.setBarTempo(1,90);
+    engine.setSequenceSwing(63);
+    check(!engine.insertStepEvent(1,12,false),"accepted a new event outside the meter");
+    const auto project=(directory/"bar-timing.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    {
+        const auto snapshot=engine.snapshot();
+        check(snapshot.sequences[0].meter().stepsPerBar()==12&&snapshot.sequences[0].drum[0][15],
+              "meter or inactive legacy events were lost on reload");
+        check(snapshot.tempoAtBar(0,0)==120&&snapshot.tempoAtBar(0,2)==90,
+              "tempo marker did not carry over to the following bar");
+    }
+    engine.setPlaying(true);
+    std::array<float,Block*2> output{};
+    for(int frames=0;frames<Rate*3/2;frames+=Block)engine.render(output.data());
+    {
+        const auto snapshot=engine.snapshot();
+        check(snapshot.playBar==0&&snapshot.step==11,"3/4 did not end after step twelve");
+    }
+    engine.render(output.data());
+    check(engine.snapshot().playBar==1&&engine.snapshot().step==0,"tempo marker started off the bar");
+    engine.stop();
+    const auto wav=directory/"bar-timing.wav";
+    check(engine.exportCurrentPatternWav(wav.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(wav)==44+(Rate*11/2)*6,"mixed bar timing exported at the wrong length");
+    check(engine.armLoopCapture(2,false,error),error.c_str());
+    check(engine.loopCaptureInfo().total==Rate*7/2,"Looper did not use both bars' tempos");
+    engine.cancelLoopCapture();
+}
+
+void testMidiProgram(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const int program=engine.createProgram("External MIDI",ProgramType::Midi);
+    check(program>=0&&engine.assignProgramToSequence(0,program),"failed to assign MIDI program");
+    engine.setMidiProgram(5,48);
+    std::array<uint32_t,32> midi{};
+    const auto on=[](int note,int velocity){return uint32_t(0x94|(note<<8)|(velocity<<16));};
+    const auto off=[](int note){return uint32_t(0x84|(note<<8));};
+    engine.triggerVelocity(2,0,85);
+    engine.release(2);
+    check(engine.readMidiOutput(midi.data(),int(midi.size()))==2&&midi[0]==on(50,85)&&midi[1]==off(50),
+          "MIDI pads lost channel, note, velocity, or release");
+    const auto held=engine.pressMelody(0,64,60,90,16,false);
+    engine.releaseMelody(held);
+    check(engine.readMidiOutput(midi.data(),int(midi.size()))==2&&midi[0]==on(64,90)&&midi[1]==off(64),
+          "melodic route lost note release");
+    engine.toggle(0,0);
+    StepEvent event;
+    event.velocity=73;
+    event.length=2;
+    engine.setStepEvent(0,0,event,false);
+    engine.setPlaying(true);
+    std::array<float,Block*2> output{};
+    engine.render(output.data());
+    check(engine.readMidiOutput(midi.data(),int(midi.size()))==1&&midi[0]==on(48,73),
+          "sequence did not emit the MIDI event");
+    for(int frame=Block;frame<Rate/8;frame+=Block)engine.render(output.data());
+    check(engine.readMidiOutput(midi.data(),int(midi.size()))==0,"MIDI gate ended after only one step");
+    for(int i=0;i<30;++i)engine.render(output.data());
+    check(engine.readMidiOutput(midi.data(),int(midi.size()))==1&&midi[0]==off(48),
+          "MIDI gate left an external note active");
+    engine.stop();
+    const auto path=(directory/"midi.kicklab").u8string();
+    check(engine.save(path,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(path,error),error.c_str());
+    const auto snapshot=engine.snapshot();
+    check(snapshot.programs[program].type==ProgramType::Midi&&snapshot.programs[program].midiChannel==5&&
+          snapshot.programs[program].midiFirstNote==48,"MIDI program was not saved");
+    check(engine.exportCurrentPatternWav((directory/"offline-midi.wav").u8string(),error),error.c_str());
+    check(engine.readMidiOutput(midi.data(),int(midi.size()))==0,"offline export sent MIDI notes to hardware");
+}
+
+void testAudioRegions(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const int program=engine.createProgram("Timeline",ProgramType::Audio);
+    check(program>=0&&engine.assignProgramToSequence(0,program),"failed to assign Audio program");
+    const auto source=(directory/"audio-region-source.wav").u8string();
+    wav(source,Rate,1,Rate*2,220,9000);
+    check(engine.load(0,source,error),error.c_str());
+    check(engine.addAudioRegion(0,1)==0&&engine.addAudioRegion(0,1)==1,
+          "could not place overlapping regions on one source");
+    check(engine.setAudioRegion(0,{0,1,2,.25,.5})&&engine.setAudioRegion(1,{0,1,2,.5,.5}),
+          "region edit failed");
+    const auto project=(directory/"audio-regions.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    {
+        const auto snapshot=engine.snapshot();
+        const auto& regions=snapshot.sequences[0].audioRegions;
+        check(snapshot.programs[program].type==ProgramType::Audio&&regions.size()==2&&
+              regions[0].step==1&&regions[0].length==2&&regions[0].offset==.25&&regions[0].level==.5,
+              "audio timeline settings changed during save and reload");
+    }
+    std::array<float,Block*2> output{};
+    const auto sounded=[&]{return std::any_of(output.begin(),output.end(),[](float value){return std::abs(value)>.01f;});};
+    engine.setPlaying(true);
+    for(int frame=0;frame<Rate/8;frame+=Block){
+        engine.render(output.data());
+        check(!sounded(),"region started before its timeline position");
+    }
+    engine.render(output.data());
+    check(sounded(),"region was silent at its timeline position");
+    engine.setPlaying(false);
+    engine.render(output.data());
+    check(!sounded(),"paused audio region kept playing");
+    engine.setPlaying(true);
+    engine.render(output.data());
+    check(sounded(),"paused audio region did not resume");
+    for(int i=0;i<60;++i)engine.render(output.data());
+    check(!sounded(),"region played past its duration");
+    engine.stop();
+    check(engine.copyBar(0,0,0,1),"could not duplicate audio regions with their bar");
+    check(engine.snapshot().sequences[0].audioRegions.size()==4,"duplicate bar lost audio regions");
+    check(engine.clearBar(0,1)&&engine.snapshot().sequences[0].audioRegions.size()==2,"clearing bar removed the wrong regions");
+}
 void testMelodicRecording(const std::filesystem::path& dir){
     Engine engine;
     std::string error;
@@ -923,6 +1051,9 @@ int main(int argc,char**argv){try{
     testSampleEditor(dir/"editor");
     testTempoAndStretch(dir);
     testClipProgram(dir);
+    testBarTiming(dir);
+    testMidiProgram(dir);
+    testAudioRegions(dir);
     testMelodicRecording(dir);
     testPolyphonicMelody(dir);
     testKeygroups(dir);

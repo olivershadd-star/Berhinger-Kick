@@ -14,7 +14,7 @@ constexpr int Pads=16, Groups=8, Programs=16, PadLayers=4, PadColors=18, Steps=1
 constexpr float MasterCeiling=0.89125094f; // -1 dBFS sample-peak ceiling.
 constexpr int Sequences=16, MaxBars=4, MaxSequenceSteps=Steps*MaxBars, MaxSongSteps=32;
 constexpr int AutomationUnset=-1, AutomationResolution=1000, MaxEffectAutomationLanes=32;
-enum class ProgramType { Drum=0, Keygroup=1, Clip=2 };
+enum class ProgramType { Drum=0, Keygroup=1, Clip=2, Midi=3, Audio=4 };
 enum class EmptyPadColorMode { Off=0, Dim=1 };
 enum class PadOffColorMode { Off=0, Dim=1 };
 enum class PadOnColorMode { Off=0, Velocity=1, Full=2 };
@@ -32,6 +32,7 @@ struct ProgramInfo {
     // Older projects used the Keygroup type for single-pad transposition.
     bool keyZones=false;
     int clipLaunchDivision=4; // 0 immediate, 1 bar, 4 beat, 16 step
+    int midiChannel=1, midiFirstNote=36;
 };
 struct KeyZone {
     int root=60, low=0, high=127;
@@ -157,6 +158,24 @@ struct EffectAutomationLane {
     EffectAutomationLane(){values.fill(AutomationUnset);}
 };
 enum class PerformanceMode { Drum=0, Chromatic=1, Major=2, Minor=3 };
+struct TimeSignature {
+    int numerator=4,denominator=4;
+    constexpr int stepsPerBeat()const {
+        int subdivisions=16/denominator;
+        while(numerator*subdivisions>Steps)subdivisions/=2;
+        return subdivisions;
+    }
+    constexpr int stepsPerBar()const { return numerator*stepsPerBeat(); }
+    double quarterNotes()const { return 4.*numerator/denominator; }
+};
+inline constexpr std::array<TimeSignature,13> TimeSignatures{{
+    {4,4},{2,4},{3,4},{5,4},{6,4},{7,4},{3,8},{5,8},{6,8},{7,8},{9,8},{11,8},{12,8}
+}};
+inline constexpr int MaxAudioRegions=32;
+struct AudioRegion {
+    int pad=0, step=0, length=1;
+    double offset=0, level=1;
+};
 struct SequenceData {
     std::string name;
     // A pattern contains events only. Its sounds and pad settings live in the
@@ -165,6 +184,8 @@ struct SequenceData {
     int bars=1;
     int swing=50;
     double localTempo=0; // zero follows the project tempo
+    int signature=0;
+    std::array<double,MaxBars> barTempos{}; // a marker takes effect from its bar
     PerformanceMode mode=PerformanceMode::Drum;
     int sourcePad=12;
     int rootNote=48;
@@ -175,12 +196,17 @@ struct SequenceData {
     std::array<StepEvent,MaxSequenceSteps> melodyEvents{};
     // Additional notes share the existing melody lane, sorted by step.
     std::vector<HarmonyNote> harmony;
+    std::vector<AudioRegion> audioRegions;
     std::array<TrackData,Pads> tracks{};
     std::array<TrackAutomation,Pads> trackAutomation{};
     std::array<EffectAutomationLane,MaxEffectAutomationLanes> effectAutomation{};
     SequenceData(){
         melody.fill(-1);
         for(int track=0;track<Pads;++track){tracks[track].name="Track "+std::to_string(track+1);tracks[track].sourcePad=track;}
+    }
+    TimeSignature meter()const { return TimeSignatures[signature]; }
+    bool activeStep(int step)const {
+        return step>=0&&step<bars*Steps&&step%Steps<meter().stepsPerBar();
     }
     auto harmonyAt(int step){
         return std::lower_bound(harmony.begin(),harmony.end(),step,
@@ -264,6 +290,13 @@ struct Snapshot {
         return sequences[index].localTempo>0?sequences[index].localTempo:tempo;
     }
     double playbackTempo()const { return playbackTempo(sequence); }
+    double tempoAtBar(int index,int bar)const {
+        for(int i=bar;i>=0;--i)if(sequences[index].barTempos[i]>0)return sequences[index].barTempos[i];
+        return playbackTempo(index);
+    }
+    double barFrames(int index,int bar)const {
+        return sequences[index].meter().quarterNotes()*Rate*60./tempoAtBar(index,bar);
+    }
 };
 class Engine {
 public:
@@ -313,6 +346,11 @@ public:
     bool clearBar(int sequence,int bar);
     int createProgram(const std::string& name,ProgramType type=ProgramType::Drum);
     void setClipLaunchDivision(int division);
+    void setMidiProgram(int channel,int firstNote);
+    int readMidiOutput(uint32_t* messages,int capacity);
+    int addAudioRegion(int pad,int absoluteStep);
+    bool setAudioRegion(int index,const AudioRegion& region);
+    bool deleteAudioRegion(int index);
     int duplicateProgram(int source,const std::string& name="");
     bool renameProgram(int program,const std::string& name);
     bool deleteProgram(int program);
@@ -326,6 +364,8 @@ public:
     void setProgramColorModes(EmptyPadColorMode emptyMode,PadOffColorMode offMode,PadOnColorMode onMode);
     void setSequenceBars(int bars);
     void setSequenceSwing(int swing);
+    void setTimeSignature(int index);
+    void setBarTempo(int bar,double tempo);
     void setLocalTempoEnabled(bool enabled);
     void setPlaybackTempo(double tempo);
     void setViewBar(int bar);

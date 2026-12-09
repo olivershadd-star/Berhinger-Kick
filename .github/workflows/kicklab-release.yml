@@ -75,6 +75,10 @@ jobs:
           body: |
             Windows x64 portable build tested by GitHub Actions.
 
+            Version 1.2.0 preview adds Audio regions on the pattern timeline,
+            external MIDI Programs with a WinMM MIDI output, time signatures,
+            and tempo markers by measure.
+
             Version 1.1.0 preview adds quantized Clip launches, per-sequence
             tempos in playback and WAV export, beat and threshold slicing,
             and offline pitch-preserving stretch to the active tempo.

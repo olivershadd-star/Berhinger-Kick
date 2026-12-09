@@ -137,7 +137,8 @@ bool Engine::editSample(int pad,SampleEditAction action,const std::string& folde
             target.expectedSource=bank.layers[0].path;
             target.region={bank.edit.start,bank.edit.end};
             sourceBpm=bank.edit.sourceBpm;
-            tempo=impl->state.playbackTempo();
+            const auto& state=impl->state;
+            tempo=state.tempoAtBar(state.sequence,state.playing?state.playBar:state.viewBar);
         }
         target.undo=Impl::SampleUndo{target.expectedSource,target.region};
 
@@ -230,24 +231,38 @@ bool Engine::editSample(int pad,SampleEditAction action,const std::string& folde
 
 bool Engine::armLoopCapture(int bars,bool overdub,std::string& error){
     if(bars<1||bars>4){error="Choisis de une à quatre mesures.";return false;}
+    const auto state=snapshot();
+    const auto& sequence=state.sequences[state.sequence];
+    const int first=state.step<0?0:(state.playBar+1)%sequence.bars;
+    double length=0;
+    const double firstTempo=state.tempoAtBar(state.sequence,first);
+    bool constant=true;
+    for(int measure=0;measure<bars;++measure){
+        const int bar=(first+measure)%sequence.bars;
+        length+=state.barFrames(state.sequence,bar);
+        constant=constant&&state.tempoAtBar(state.sequence,bar)==firstTempo;
+    }
+    const int frames=int(std::lround(length));
+    const int tempo=constant?int(std::lround(firstTempo)):0;
     if(overdub){
         std::lock_guard<std::mutex> lock(impl->mutex);
         if(impl->capture.state!=LoopCaptureState::Ready){error="Enregistre une boucle avant l’overdub.";return false;}
-        if(std::lround(impl->state.playbackTempo())!=impl->captureTempo){error="Reviens au tempo de la prise avant l’overdub.";return false;}
+        if(!tempo||tempo!=impl->captureTempo||frames!=impl->capture.total){
+            error="L’overdub demande une prise au même tempo constant et de la même durée.";
+            return false;
+        }
         impl->capture.frames=0;
         impl->capture.state=LoopCaptureState::Armed;
         impl->captureOverdub=true;
         return true;
     }
-    const auto state=snapshot();
-    const int frames=int(std::lround(bars*4.*Rate*60./state.playbackTempo()));
     std::vector<float> audio(frames*2);
     std::lock_guard<std::mutex> lock(impl->mutex);
     if(impl->capture.state==LoopCaptureState::Armed||impl->capture.state==LoopCaptureState::Recording){
         error="Une capture est déjà en cours.";return false;
     }
     impl->captureAudio.swap(audio);
-    impl->captureTempo=int(std::lround(state.playbackTempo()));
+    impl->captureTempo=tempo;
     impl->capture={LoopCaptureState::Armed,0,frames};
     impl->captureOverdub=false;
     return true;
@@ -306,7 +321,8 @@ std::string Engine::saveLoopCapture(const std::string& folder,bool reverse,std::
             audio.samples[0][i]=capture[source];
             audio.samples[1][i]=capture[source+1];
         }
-        return writeSampleRevision(folder,"KICK-Loop-"+std::to_string(tempo)+"BPM",reverse?"inverse":"prise",audio).u8string();
+        const auto name=tempo?"KICK-Loop-"+std::to_string(tempo)+"BPM":"KICK-Song";
+        return writeSampleRevision(folder,name,reverse?"inverse":"prise",audio).u8string();
     }catch(const std::exception& exception){
         error=exception.what();
         return {};
