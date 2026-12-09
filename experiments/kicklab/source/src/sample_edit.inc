@@ -334,16 +334,36 @@ bool Engine::splitSampleRegion(int pad,int slices,const std::string& folder,std:
 }
 
 int Engine::splitSampleRegion(int pad,SampleSplitMode mode,int setting,const std::string& folder,std::string& error){
+    return createSampleSlices(pad,mode,setting,folder,nullptr,error);
+}
+
+int Engine::assignSampleSlices(int pad,SampleSplitMode mode,int setting,const std::string& folder,int& program,std::string& error){
+    program=-1;
+    return createSampleSlices(pad,mode,setting,folder,&program,error);
+}
+int Engine::splitSampleAtMarkers(int pad,const std::vector<double>& markers,const std::string& folder,int* program,std::string& error){
+    if(program)*program=-1;
+    return createSampleSlices(pad,SampleSplitMode::Equal,0,folder,program,error,&markers);
+}
+
+int Engine::createSampleSlices(int pad,SampleSplitMode mode,int setting,const std::string& folder,int* program,std::string& error,
+                               const std::vector<double>* markers){
     if(pad<0||pad>=Pads){error="Pad invalide.";return 0;}
     std::vector<std::filesystem::path> outputs;
     try{
         PadEdit edit;
         std::string source;
+        int sourceProgram=-1;
         {
             std::lock_guard<std::mutex> lock(impl->mutex);
-            const auto& bank=impl->banks[impl->state.program][pad];
+            sourceProgram=impl->state.program;
+            const auto& bank=impl->banks[sourceProgram][pad];
             source=bank.layers[0].path;
             edit=bank.edit;
+            if(program&&std::all_of(impl->state.programs.begin(),impl->state.programs.end(),[](const auto& candidate){return candidate.used;})){
+                error="Aucun emplacement libre dans Program Manager.";
+                return 0;
+            }
         }
         if(source.empty()){error="Charge un WAV sur ce pad.";return 0;}
         const auto audio=decode(source);
@@ -351,7 +371,21 @@ int Engine::splitSampleRegion(int pad,SampleSplitMode mode,int setting,const std
         const int first=std::min(frames-1,int(edit.start*frames));
         const int end=std::clamp(int(std::ceil(edit.end*frames)),first+1,frames);
         std::vector<int> boundaries{first};
-        if(mode==SampleSplitMode::Equal&&setting>=2&&setting<=16){
+        if(markers){
+            if(markers->size()>255){error="Utilise au maximum 255 marqueurs.";return 0;}
+            for(double marker:*markers){
+                if(!std::isfinite(marker)||marker<=edit.start||marker>=edit.end){
+                    error="Les marqueurs doivent rester entre le début et la fin de la région.";
+                    return 0;
+                }
+                const int cut=int(std::lround(marker*frames));
+                if(cut<=boundaries.back()||cut>=end){
+                    error="Deux coupes sont trop rapprochées ou dans le mauvais ordre.";
+                    return 0;
+                }
+                boundaries.push_back(cut);
+            }
+        }else if(mode==SampleSplitMode::Equal&&setting>=2&&setting<=16){
             if(end-first<setting){error="La région est trop courte pour ce nombre de tranches.";return 0;}
             for(int slice=1;slice<setting;++slice)
                 boundaries.push_back(first+int(int64_t(end-first)*slice/setting));
@@ -382,6 +416,12 @@ int Engine::splitSampleRegion(int pad,SampleSplitMode mode,int setting,const std
         }
         if(boundaries.size()<2){error="Aucune coupe trouvée dans la région.";return 0;}
         boundaries.push_back(end);
+        if(program&&boundaries.size()-1>Pads){
+            error="Ce découpage dépasse seize pads. Resserre la région ou utilise l’export WAV.";
+            return 0;
+        }
+        std::array<Impl::BankPad,Pads> chopped;
+        if(program)for(int index=0;index<Pads;++index)chopped[index].edit.color=(index/4)%4;
         outputs.reserve(boundaries.size()-1);
         for(size_t slice=0;slice+1<boundaries.size();++slice){
             const int start=boundaries[slice],stop=boundaries[slice+1];
@@ -392,6 +432,34 @@ int Engine::splitSampleRegion(int pad,SampleSplitMode mode,int setting,const std
                 std::copy(audio->samples[channel].begin()+start,audio->samples[channel].begin()+stop,fragment.samples[channel].begin());
             const std::string suffix="tranche-"+std::string(slice<9?"0":"")+std::to_string(slice+1);
             outputs.push_back(writeSampleRevision(folder,source,suffix.c_str(),fragment));
+            if(program){
+                auto& layer=chopped[slice].layers[0];
+                layer.path=outputs.back().u8string();
+                layer.name=outputs.back().stem().u8string();
+                layer.duration=double(stop-start)/Rate;
+                layer.loaded=true;
+                layer.waveform.assign(320,0.f);
+                for(int frame=0;frame<stop-start;++frame){
+                    const size_t point=size_t(frame)*layer.waveform.size()/(stop-start);
+                    layer.waveform[point]=std::max(layer.waveform[point],std::abs(fragment.samples[0][frame]));
+                }
+                layer.file=std::make_unique<AudioFile<float>>(std::move(fragment));
+            }
+        }
+        if(program){
+            std::scoped_lock lock(impl->mutex,impl->metadataMutex);
+            const auto& original=impl->banks[sourceProgram][pad];
+            if(impl->state.program!=sourceProgram||original.layers[0].path!=source||
+               original.edit.start!=edit.start||original.edit.end!=edit.end||original.edit.sourceBpm!=edit.sourceBpm)
+                throw std::runtime_error("Le sample ou ses marqueurs ont changé pendant le découpage.");
+            auto& programs=impl->state.programs;
+            const auto free=std::find_if(programs.begin(),programs.end(),[](const auto& candidate){return !candidate.used;});
+            if(free==programs.end())throw std::runtime_error("Aucun emplacement libre dans Program Manager.");
+            const int index=int(free-programs.begin());
+            ProgramInfo info{"Tranches "+std::to_string(index+1),ProgramType::Drum,true};
+            impl->banks[index]=std::move(chopped);
+            *free=std::move(info);
+            *program=index;
         }
         return int(outputs.size());
     }catch(const std::exception& exception){

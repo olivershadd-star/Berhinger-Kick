@@ -4,6 +4,8 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
+**1.3.0 preview** ajoute la découpe manuelle dans Sampling, la création d’un Drum Program à partir des tranches et deux banques de Q-Links personnalisables. [Mode d’emploi de KICK 1.3.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.3.0-preview/KICK-1.3.0-Mode-emploi-FR.pdf)
+
 **1.2.0 preview** ajoute les régions audio, le Program MIDI externe, les signatures rythmiques et les repères de tempo à la mesure. [Mode d’emploi de KICK 1.2.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.2.0-preview/KICK-1.2.0-Mode-emploi-FR.pdf)
 
 **1.1.0 preview** ajoute le Program **Clip**, le tempo propre à chaque séquence et les traitements de la région sélectionnée. Depuis **Sampling**, tu peux découper un WAV sur la grille du tempo source ou d’après ses attaques. **Traiter la région…** propose notamment l’étirement au tempo sans transposition. Les copies vont dans `samples/Editions`.

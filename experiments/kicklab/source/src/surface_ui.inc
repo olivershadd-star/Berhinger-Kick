@@ -20,6 +20,79 @@ const std::array<std::wstring,lab::MidiCommandCount> midiCommandLabels={
     L"Soft 9",L"Soft 10",L"Soft 11",L"Soft 12",L"Soft 13",L"Soft 14",L"Soft 15",L"Soft 16"
 };
 
+bool useCustomQLinks(int display){
+    return surface.displays[display].module==lab::DisplayModule::QLinks||engine.customQLinksEnabled();
+}
+void showQLinks(){
+    const int display=surface.focusedDisplay;
+    for(int screen=0;screen<lab::SurfaceDisplays;++screen)
+        surface.bindDisplay(screen,lab::DisplayModule::QLinks);
+    surface.focusDisplay(display);
+    status=L"Q-Links · choisis une ligne puis CIBLE. Custom active les assignations sur tous les écrans.";
+}
+std::wstring qLinkName(const lab::QLinkTarget& target)const{
+    using Parameter=lab::QLinkParameter;
+    constexpr std::array<const wchar_t*,12> labels{
+        L"Sans cible",L"Volume Master",L"Niveau",L"Pan",L"Gain",L"Pan",
+        L"Accordage",L"Attaque",L"Decay",L"Sustain",L"Relâchement",L"Insert"
+    };
+    const std::wstring name=labels[int(target.parameter)];
+    if(target.parameter==Parameter::None||target.parameter==Parameter::Master)return name;
+    const bool track=target.parameter==Parameter::TrackLevel||target.parameter==Parameter::TrackPan;
+    const auto prefix=(track?L"Piste ":L"Pad ")+number(target.pad+1)+L" · ";
+    if(target.parameter==Parameter::Insert)
+        return prefix+L"FX "+number(target.slot+1)+L" · "+wide(lab::insertParameterName(target.effect,target.control));
+    return prefix+name;
+}
+void chooseQLinkTarget(int logical){
+    const auto snapshot=engine.snapshot();
+    const int slot=qLinkBank*8+logical;
+    using Parameter=lab::QLinkParameter;
+    HMENU menu=CreatePopupMenu();
+    if(!menu)return;
+    std::vector<lab::QLinkTarget> targets;
+    auto add=[&](HMENU destination,lab::QLinkTarget target){
+        targets.push_back(target);
+        AppendMenuW(destination,MF_STRING,targets.size(),qLinkName(target).c_str());
+    };
+    add(menu,{});add(menu,{Parameter::Master});
+    const int track=snapshot.selectedTrack;
+    add(menu,{Parameter::TrackLevel,track});add(menu,{Parameter::TrackPan,track});
+    const int pad=selected;
+    HMENU padMenu=CreatePopupMenu();
+    if(padMenu){
+        for(auto kind:{Parameter::PadGain,Parameter::PadPan,Parameter::Pitch,Parameter::Attack,
+                       Parameter::Decay,Parameter::Sustain,Parameter::Release})add(padMenu,{kind,pad});
+        for(int insert=0;insert<lab::InsertSlots;++insert){
+            const auto effect=snapshot.edits[pad].inserts[insert].effect;
+            const int count=lab::insertParameterCount(effect);
+            if(!count)continue;
+            HMENU effectMenu=CreatePopupMenu();
+            if(!effectMenu)continue;
+            for(int control=0;control<count;++control)
+                add(effectMenu,{Parameter::Insert,pad,insert,control,effect});
+            const auto name=L"FX "+number(insert+1)+L" · "+wide(lab::insertEffectName(effect));
+            AppendMenuW(padMenu,MF_POPUP,reinterpret_cast<UINT_PTR>(effectMenu),name.c_str());
+        }
+        AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(padMenu),(L"Pad "+number(pad+1)).c_str());
+    }
+    POINT point;GetCursorPos(&point);
+    const UINT choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,window,nullptr);
+    DestroyMenu(menu);
+    if(!choice||choice>targets.size())return;
+    if(engine.setQLinkTarget(slot,targets[choice-1],snapshot.program)){
+        markProjectDirty();paintSnapshotDirty=true;
+        status=L"Q"+number(slot+1)+L" · "+qLinkName(targets[choice-1]);
+    }else status=L"La cible a changé. Sélectionne à nouveau le paramètre.";
+}
+void applyCustomQLink(int display,int knob,double value,bool relative){
+    selectedQLink=display*4+knob;
+    const int index=qLinkBank*8+selectedQLink;
+    if(engine.setCustomQLink(index,value,relative,automationWrite?std::clamp(eventStep,0,lab::Steps-1):-1)){
+        markProjectDirty();paintSnapshotDirty=true;
+    }else status=L"Q"+number(index+1)+L" · cible indisponible.";
+}
+
 // The two KICK page displays use all the horizontal room up to the identity
 // column. Four context knobs remain physically attached to each page.
 static constexpr int SurfaceFirstX=278,SurfaceGap=566,SurfaceY=38,SurfaceDisplayWidth=552,SurfaceContentWidth=524;
@@ -1185,6 +1258,7 @@ void selectSurfaceMenu(int item){
 
 void moveSurfaceMenu(int dx,int dy){
     const auto module=surface.displays[surface.focusedDisplay].module;
+    if(module==lab::DisplayModule::QLinks){turnSurfaceMenu(dx+dy);return;}
     if(module==lab::DisplayModule::Keygroups){selectKeyZone(selected+dx+dy*2);return;}
     if(module==lab::DisplayModule::Programs){const int first=surface.focusedDisplay*8;int local=std::clamp(programSelected-first,0,7);int row=local/2,col=local%2;col=std::clamp(col+dx,0,1);row=std::clamp(row+dy,0,3);programSelected=first+row*2+col;return;}
     if(module==lab::DisplayModule::Browser){if(dx)moveSurfaceBrowserCategory(surface.focusedDisplay,dx);if(dy)moveSurfaceBrowserSelection(surface.focusedDisplay,dy);return;}
@@ -1217,6 +1291,11 @@ void moveSurfaceMenu(int dx,int dy){
 
 void turnSurfaceMenu(int delta){
     if(!delta)return;const auto module=surface.displays[surface.focusedDisplay].module;
+    if(module==lab::DisplayModule::QLinks){
+        const int first=surface.focusedDisplay*4;
+        selectedQLink=std::clamp(std::clamp(selectedQLink,first,first+3)+delta,first,first+3);
+        return;
+    }
     if(module==lab::DisplayModule::Keygroups){selectKeyZone(selected+delta);return;}
     if(module==lab::DisplayModule::Programs){const int first=surface.focusedDisplay*8;programSelected=std::clamp(programSelected+(delta>0?1:-1),first,first+7);return;}
     if(module==lab::DisplayModule::Browser){moveSurfaceBrowserSelection(surface.focusedDisplay,delta);return;}
@@ -1247,6 +1326,11 @@ void turnSurfaceMenu(int delta){
 }
 
 void activateSurfaceMenu(){
+    if(surface.displays[surface.focusedDisplay].module==lab::DisplayModule::QLinks){
+        const int first=surface.focusedDisplay*4;
+        chooseQLinkTarget(std::clamp(selectedQLink,first,first+3));
+        return;
+    }
     if(surface.displays[1].module==lab::DisplayModule::Sequencer&&surface.focusedDisplay==1){
         dispatch({lab::SurfaceAction::StepToggle,stepTrack,eventStep});return;
     }
@@ -1281,6 +1365,7 @@ void activateSurfaceMenu(){
     if(item==11){showSurfaceProgram(surface.focusedDisplay);return;}
     if(item==12){showSurfacePadPerform(surface.focusedDisplay);return;}
     if(item==13){showLooper();return;}
+    if(item==14){showQLinks();return;}
     if(item==15){showSurfaceMidiControl(surface.focusedDisplay);return;}
     if(item==9){showSampler();return;}
     if(item==10){openSampleEditor();return;}
@@ -1316,7 +1401,12 @@ bool surfaceClick(int x,int y,bool right){
         for(int knob=0;knob<4;++knob)if(surfaceKnobBox(display,knob).contains(x,y)){
             surface.focusDisplay(display);
             const auto module=surface.displays[display].module;
-            if(!right&&(module==lab::DisplayModule::AudioTimeline||module==lab::DisplayModule::MidiProgram||module==lab::DisplayModule::Chords||module==lab::DisplayModule::Keygroups||module==lab::DisplayModule::Inserts||module==lab::DisplayModule::Sample||module==lab::DisplayModule::PadPerform||module==lab::DisplayModule::NextSequence||module==lab::DisplayModule::Song||module==lab::DisplayModule::Mixer||module==lab::DisplayModule::PadMixer||module==lab::DisplayModule::Tempo||module==lab::DisplayModule::EditOperations||module==lab::DisplayModule::Events||module==lab::DisplayModule::Sequencer||isSurfacePerformancePage(module))){
+            const bool custom=useCustomQLinks(display);
+            if(custom){
+                selectedQLink=display*4+knob;
+                if(right){chooseQLinkTarget(selectedQLink);return true;}
+            }
+            if(!right&&(custom||module==lab::DisplayModule::AudioTimeline||module==lab::DisplayModule::MidiProgram||module==lab::DisplayModule::Chords||module==lab::DisplayModule::Keygroups||module==lab::DisplayModule::Inserts||module==lab::DisplayModule::Sample||module==lab::DisplayModule::PadPerform||module==lab::DisplayModule::NextSequence||module==lab::DisplayModule::Song||module==lab::DisplayModule::Mixer||module==lab::DisplayModule::PadMixer||module==lab::DisplayModule::Tempo||module==lab::DisplayModule::EditOperations||module==lab::DisplayModule::Events||module==lab::DisplayModule::Sequencer||isSurfacePerformancePage(module))){
                 surfaceDragDisplay=display;surfaceDragKnob=knob;surfaceDragStartY=y;surfaceDragLastStep=0;SetCapture(window);
             }
             return true;
@@ -1324,6 +1414,15 @@ bool surfaceClick(int x,int y,bool right){
         if(!surfaceDisplayBox(display).contains(x,y))continue;
         surface.focusDisplay(display);
         auto& binding=surface.displays[display];
+        if(binding.module==lab::DisplayModule::QLinks){
+            for(int row=0;row<4;++row){
+                if(!surfaceMixerTrackBox(display,row).contains(x,y))continue;
+                selectedQLink=display*4+row;
+                if(right)chooseQLinkTarget(selectedQLink);
+                break;
+            }
+            return true;
+        }
         if(binding.module==lab::DisplayModule::AudioTimeline){
             const auto snapshot=engine.snapshot();
             const int count=int(snapshot.sequences[snapshot.sequence].audioRegions.size());
@@ -1697,7 +1796,10 @@ void paintSurfaceKnob(HDC dc,int display,int knob,const lab::Snapshot& snapshot)
     const auto knobBox=surfaceKnobBox(display,knob);const int cx=knobBox.x+knobBox.w/2,cy=knobBox.y+22;
     double ratio=.5;bool assigned=false;
     const auto& binding=surface.displays[display];
-    if(binding.module==lab::DisplayModule::Mixer){const auto& track=snapshot.sequences[snapshot.sequence].tracks[mixerTrackFor(display,knob)];ratio=mixerParameter==0?track.level:(track.pan+1.)*.5;assigned=true;}
+    const bool custom=binding.module==lab::DisplayModule::QLinks||snapshot.programs[snapshot.program].customQLinks;
+    const int link=qLinkBank*8+display*4+knob;
+    if(custom){ratio=lab::customQLinkValue(snapshot,link);assigned=ratio>=0;}
+    else if(binding.module==lab::DisplayModule::Mixer){const auto& track=snapshot.sequences[snapshot.sequence].tracks[mixerTrackFor(display,knob)];ratio=mixerParameter==0?track.level:(track.pan+1.)*.5;assigned=true;}
     else if(binding.module==lab::DisplayModule::PadMixer){const auto& edit=snapshot.edits[padMixerPadFor(display,knob)];ratio=padMixerParameter==0?edit.gain*.5:(edit.pan+1.)*.5;assigned=true;}
     else if(binding.module==lab::DisplayModule::Sample){const int pad=std::clamp(binding.pad,0,lab::Pads-1);const auto& program=snapshot.programs[snapshot.program];if(binding.page==4){const auto& item=snapshot.layers[pad][std::clamp(binding.slot,0,lab::PadLayers-1)];ratio=knob==0?binding.slot/double(lab::PadLayers-1):knob==1?(item.velocityStart-1)/126.:knob==2?(item.velocityEnd-1)/126.:item.reverse?1.:0.;}else ratio=surfaceProgramRatio(snapshot.edits[pad],binding.page,knob,program);assigned=binding.page!=2||knob<2||(knob==2&&program.type==lab::ProgramType::Clip);}
     else if(binding.module==lab::DisplayModule::Keygroups){ratio=keyZoneRatio(snapshot,knob);assigned=snapshot.programs[snapshot.program].keyZones;}
@@ -1768,7 +1870,7 @@ void paintSurfaceKnob(HDC dc,int display,int knob,const lab::Snapshot& snapshot)
     oldB=SelectObject(dc,brush);oldP=SelectObject(dc,edge);Ellipse(dc,cx-17,cy-19,cx+17,cy+15);SelectObject(dc,oldB);SelectObject(dc,oldP);DeleteObject(brush);DeleteObject(edge);
     constexpr double pi=3.14159265358979323846;const double angle=(135.+270.*ratio)*pi/180.;
     HPEN mark=CreatePen(PS_SOLID,3,assigned?accent:muted);oldP=SelectObject(dc,mark);MoveToEx(dc,cx,cy-2,nullptr);LineTo(dc,cx+int(std::cos(angle)*10),cy-2+int(std::sin(angle)*10));SelectObject(dc,oldP);DeleteObject(mark);
-    text(dc,{knobBox.x,knobBox.y+41,knobBox.w,13},L"P"+number(display*4+knob+1),8,assigned?accent:muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+    text(dc,{knobBox.x,knobBox.y+41,knobBox.w,13},custom?L"Q"+number(link+1):L"P"+number(display*4+knob+1),8,assigned?accent:muted,FW_SEMIBOLD,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
 }
 
 void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
@@ -1776,6 +1878,27 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
     round(dc,module,panel,focused?accent:line);
     round(dc,box,RGB(9,18,22),focused?accent:RGB(34,48,57));
     const auto& binding=surface.displays[display];
+    if(binding.module==lab::DisplayModule::QLinks){
+        const auto& program=snapshot.programs[snapshot.program];
+        const auto mode=program.customQLinks?L"CUSTOM":L"ÉCRAN";
+        const auto header=L"Q-LINKS  ·  "+std::wstring(mode)+L"  ·  BANQUE "+number(qLinkBank+1);
+        text(dc,{box.x+14,box.y+9,box.w-28,24},header,12,focused?accent:muted,FW_SEMIBOLD);
+        for(int row=0;row<4;++row){
+            const int logical=display*4+row,index=qLinkBank*8+logical;
+            const auto area=surfaceMixerTrackBox(display,row);
+            const auto& target=program.qLinks[index];
+            const bool chosen=logical==selectedQLink;
+            const double value=lab::customQLinkValue(snapshot,index);
+            round(dc,area,chosen?RGB(31,62,59):panel,chosen?accent:line);
+            text(dc,{area.x+10,area.y,area.w-125,area.h},L"Q"+number(index+1)+L" · "+qLinkName(target),
+                 11,ink,FW_SEMIBOLD,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+            const auto amount=value>=0?number(int(std::lround(value*100)))+L" %":
+                target.parameter==lab::QLinkParameter::None?L"—":L"INDISPONIBLE";
+            text(dc,{area.x+area.w-112,area.y,100,area.h},amount,9,value>=0?accent:muted,
+                 FW_SEMIBOLD,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);
+        }
+        return;
+    }
     if(isSurfacePerformancePage(binding.module)){
         if(binding.module==lab::DisplayModule::Macros){
             text(dc,{box.x+14,box.y+9,500,24},L"MACROS · "+std::wstring(automationWrite?L"AUTO WRITE":L"ASSIGNATIONS"),12,accent,FW_SEMIBOLD);
@@ -2155,6 +2278,7 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
 
 std::wstring surfaceSoftLabel(int display,int soft,const lab::Snapshot& snapshot)const{
     const auto module=surface.displays[display].module;
+    if(module==lab::DisplayModule::QLinks)return std::array<std::wstring,4>{L"ÉCRAN",L"CUSTOM",L"BANQUE",L"CIBLE"}[soft];
     if(module==lab::DisplayModule::TrackMute){const int track=display*8+soft;const auto& data=snapshot.sequences[snapshot.sequence].tracks[track];return (data.mute?L"M ":data.solo?L"S ":L"")+number(track+1);}
     if(module==lab::DisplayModule::Mixer){const int track=mixerTrackFor(display,soft);const auto& data=snapshot.sequences[snapshot.sequence].tracks[track];return (data.mute?L"M ":data.solo?L"S ":data.armed?L"R ":L"")+number(track+1);}
     if(module==lab::DisplayModule::PadMixer){const int pad=padMixerPadFor(display,soft);return (snapshot.edits[pad].mute?L"M ":L"")+padName(pad);}
@@ -2191,6 +2315,16 @@ std::wstring surfaceSoftLabel(int display,int soft,const lab::Snapshot& snapshot
 
 void activateSurfaceSoft(int display,int soft,int bank=-1){
     display=std::clamp(display,0,1);soft=std::clamp(soft,0,3);surface.focusDisplay(display);auto module=surface.displays[display].module;if(bank>=0){if(module==lab::DisplayModule::PadMixer)padMixerBank=std::clamp(bank,0,1);else mixerBank=std::clamp(bank,0,1);}
+    if(module==lab::DisplayModule::QLinks){
+        if(soft<2){
+            engine.setCustomQLinksEnabled(soft==1);markProjectDirty();paintSnapshotDirty=true;
+        }else if(soft==2)qLinkBank=1-qLinkBank;
+        else{
+            const int first=display*4;
+            chooseQLinkTarget(std::clamp(selectedQLink,first,first+3));
+        }
+        return;
+    }
     if(module==lab::DisplayModule::Mixer){showSurfaceMixer();const int track=mixerTrackFor(display,soft);selectTrack(track);if(surface.shift)toggleTrackArm(track);status=L"Track "+number(track+1)+(surface.shift?L" : armement basculé.":L" sélectionnée dans le Mixer.");return;}
     if(module==lab::DisplayModule::PadMixer){showSurfacePadMixer();const int pad=padMixerPadFor(display,soft);selectPad(pad);if(surface.shift)toggleProgramPadMute(pad);status=L"Pad "+padName(pad)+(surface.shift?L" : mute basculé.":L" sélectionné dans le Pad Mixer.");return;}
     if(module==lab::DisplayModule::PadMute){const int pad=display*8+soft;selectPad(pad);toggleProgramPadMute(pad);return;}

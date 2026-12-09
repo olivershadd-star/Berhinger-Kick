@@ -148,6 +148,7 @@ public:
     std::wstring preferredMidiOutput;
     int songChoice=0,songRepeats=1,songSelected=0,programSelected=0;
     int audioRegionSelected=0;
+    int qLinkBank=0, selectedQLink=0;
     std::array<lab::MidiCcBinding,lab::SurfaceMidiQLinks> midiQlinks{};std::array<lab::MidiPadBinding,lab::SurfaceMidiPads> midiPads{};std::array<lab::MidiCommandBinding,lab::MidiCommandCount> midiCommands{};int midiLearnTarget=-1,midiLearnPad=-1,midiLearnCommand=-1;unsigned midiLastPacked=0;unsigned midiMessageCount=0;bool midiProfileLoaded=false;std::wstring preferredMidiDevice;
     std::array<lab::MidiPadBinding,8> lpdPads{};std::array<lab::MidiCcBinding,8> lpdKnobs{};std::array<MacroTarget,8> macroTargets{};std::filesystem::path lpdProfile;int lpdLearnPad=-1,lpdLearnKnob=-1,lastEffectPad=-1,lastEffectSlot=-1,lastEffectParameter=-1;
     int selectedMacro=0,macroDrag=-1,macroDragY=0;
@@ -465,7 +466,8 @@ public:
         for(int target=0;target<int(midiQlinks.size());++target){
             auto& binding=midiQlinks[target];if(binding.channel!=channel||binding.cc!=data1)continue;
             const int bank=target/8,logical=target%8,display=logical/4,knob=logical%4;
-            if(surface.displays[display].module==lab::DisplayModule::Mixer&&mixerBank!=bank)showSurfaceMixer(bank);
+            if(useCustomQLinks(display))qLinkBank=bank;
+            else if(surface.displays[display].module==lab::DisplayModule::Mixer&&mixerBank!=bank)showSurfaceMixer(bank);
             else if(surface.displays[display].module==lab::DisplayModule::PadMixer&&padMixerBank!=bank)showSurfacePadMixer(bank);
             if(binding.mode==lab::MidiCcMode::Absolute){const int delta=lab::midiAbsoluteDelta(binding.lastValue,data2);binding.lastValue=data2;if(delta)dispatch({lab::SurfaceAction::QLinkTurn,knob,delta>0?1:-1,display});}
             else {int delta=lab::midiCcDelta(binding.mode,data2);if(delta)dispatch({lab::SurfaceAction::QLinkTurn,knob,delta,display});}
@@ -534,6 +536,8 @@ public:
         selectedInsert=editorInsertPage=editorDrag=0;surfaceDragDisplay=surfaceDragKnob=-1;surfaceDragStartY=surfaceDragLastStep=0;
         midiLearnTarget=midiLearnPad=midiLearnCommand=lpdLearnPad=lpdLearnKnob=-1;lastEffectPad=lastEffectSlot=lastEffectParameter=-1;
         fixedVelocity=0;macroDrag=-1;selectedMacro=0;
+        qLinkBank=selectedQLink=0;
+        clearManualChop();
         midiMelody.clear();computerMelody={};mouseMelody={};
         flashed.fill(0);mouseX=mouseY=-1;paintSnapshotDirty=true;
     }
@@ -724,8 +728,19 @@ public:
         case lab::SurfaceAction::CenterDown:if(tab==0)moveSurfaceMenu(0,1);break;
         case lab::SurfaceAction::CenterLeft:if(tab==0)moveSurfaceMenu(-1,0);break;
         case lab::SurfaceAction::CenterRight:if(tab==0)moveSurfaceMenu(1,0);break;
-        case lab::SurfaceAction::QLinkTurn:if(tab==0){const auto module=surface.displays[std::clamp(event.display,0,lab::SurfaceDisplays-1)].module;turnSurfaceQLink(event.display,event.index,event.value);if(module!=lab::DisplayModule::EditOperations)markProjectDirty();}break;
-        case lab::SurfaceAction::QLinkSet:if(tab==0){const auto module=surface.displays[std::clamp(event.display,0,lab::SurfaceDisplays-1)].module;setSurfaceQLink(event.display,event.index,event.value/127.);if(module!=lab::DisplayModule::EditOperations)markProjectDirty();}break;
+        case lab::SurfaceAction::QLinkTurn:
+        case lab::SurfaceAction::QLinkSet:
+            if(tab==0&&event.display>=0&&event.display<lab::SurfaceDisplays&&event.index>=0&&event.index<lab::SurfaceQLinks){
+                const bool relative=event.action==lab::SurfaceAction::QLinkTurn;
+                if(useCustomQLinks(event.display))
+                    applyCustomQLink(event.display,event.index,relative?event.value:event.value/127.,relative);
+                else{
+                    if(relative)turnSurfaceQLink(event.display,event.index,event.value);
+                    else setSurfaceQLink(event.display,event.index,event.value/127.);
+                    if(surface.displays[event.display].module!=lab::DisplayModule::EditOperations)markProjectDirty();
+                }
+            }
+            break;
         case lab::SurfaceAction::FocusNext:if(tab==0)surface.focusDisplay(1-surface.focusedDisplay);break;
         case lab::SurfaceAction::PagePrevious:if(tab==0){if(surface.displays[0].module==lab::DisplayModule::Mixer||surface.displays[1].module==lab::DisplayModule::Mixer)showSurfaceMixer(0);else if(surface.displays[0].module==lab::DisplayModule::PadMixer||surface.displays[1].module==lab::DisplayModule::PadMixer)showSurfacePadMixer(0);else surface.focusDisplay(0);}break;
         case lab::SurfaceAction::PageNext:if(tab==0){if(surface.displays[0].module==lab::DisplayModule::Mixer||surface.displays[1].module==lab::DisplayModule::Mixer)showSurfaceMixer(1);else if(surface.displays[0].module==lab::DisplayModule::PadMixer||surface.displays[1].module==lab::DisplayModule::PadMixer)showSurfacePadMixer(1);else surface.focusDisplay(1);}break;
@@ -759,7 +774,7 @@ public:
         const int clientY=std::clamp(designY*std::max(1,height)/DesignHeight,0,std::max(0,height-1));
         PostMessageW(window,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(clientX,clientY));
     }
-    static constexpr int InteractionSmokeSteps=30;
+    static constexpr int InteractionSmokeSteps=31;
     void smokeTestMidiAutomation(){
         using T=lab::MidiCommandTarget;
         const auto savedCommands=midiCommands;
@@ -1039,6 +1054,35 @@ public:
         libraryMoved(0,restored.first,restored.second,false,true);
         if(browsers[0].entries.size()!=1||engine.snapshot().paths[selected]!=renamed.u8string())smokeFailed=true;
     }
+    void smokeTestCustomQLinks(){
+        showSurfaceHome();
+        selectSurfaceMenu(14);
+        activateSurfaceMenu();
+        if(surface.displays[0].module!=lab::DisplayModule::QLinks||
+           surface.displays[1].module!=lab::DisplayModule::QLinks||
+           !engine.setQLinkTarget(8,{lab::QLinkParameter::Master})){
+            smokeFailed=true;return;
+        }
+        activateSurfaceSoft(0,1);
+        engine.setVolume(.6);
+        const auto savedCommands=midiCommands;
+        const auto savedKnobs=midiQlinks;
+        midiCommands={};
+        midiQlinks={};
+        midiQlinks[8]={0,119,lab::MidiCcMode::Relative1};
+        showSurfaceHome();
+        SendMessageW(window,MidiMessage,0xb0u|(119u<<8)|(1u<<16),-1);
+        auto state=std::make_unique<lab::Snapshot>();
+        engine.snapshotInto(*state);
+        if(qLinkBank!=1||std::abs(state->volume-.61)>.00001)smokeFailed=true;
+        showQLinks();
+        activateSurfaceSoft(0,0);
+        if(engine.customQLinksEnabled())smokeFailed=true;
+        engine.setQLinkTarget(8,{});
+        midiQlinks=savedKnobs;
+        midiCommands=savedCommands;
+    }
+
     void advanceInteractionSmokeTest(){
         // Exercise the real Win32 mouse route rather than merely opening the
         // window. This catches regressions in hit testing, Pad/KICK switching,
@@ -1098,6 +1142,7 @@ public:
         case 27:smokeTestProgression();break;
         case 28:smokeTestLibraryManagement();break;
         case 29:smokeTestExternalBrowser();break;
+        case 30:smokeTestCustomQLinks();break;
         default:break;
         }
         if(!failedBefore&&smokeFailed)smokeTrace<<"Assertion failed at step "<<(smokeStep-1)<<std::endl;

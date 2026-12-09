@@ -20,20 +20,6 @@ enum class PadOffColorMode { Off=0, Dim=1 };
 enum class PadOnColorMode { Off=0, Velocity=1, Full=2 };
 enum class SamplePlayType { OneShot=0, NoteOff=1, NoteOn=2 };
 enum class LayerPlayType { Cycle=0, Velocity=1, Random=2 };
-struct ProgramInfo {
-    std::string name;
-    ProgramType type=ProgramType::Drum;
-    bool used=false;
-    // These are the three independent controls exposed by KICK's Color
-    // Editor. They belong to the Program just like the individual pad colors.
-    EmptyPadColorMode emptyPadColor=EmptyPadColorMode::Off;
-    PadOffColorMode padOffColor=PadOffColorMode::Dim;
-    PadOnColorMode padOnColor=PadOnColorMode::Velocity;
-    // Older projects used the Keygroup type for single-pad transposition.
-    bool keyZones=false;
-    int clipLaunchDivision=4; // 0 immediate, 1 bar, 4 beat, 16 step
-    int midiChannel=1, midiFirstNote=36;
-};
 struct KeyZone {
     int root=60, low=0, high=127;
 };
@@ -61,6 +47,29 @@ enum class InsertEffect {
 #include "airwindows_catalog.inc"
 #undef KICK_EFFECT
     Count
+};
+enum class QLinkParameter {
+    None, Master, TrackLevel, TrackPan, PadGain, PadPan, Pitch, Attack, Decay, Sustain, Release, Insert
+};
+inline constexpr int CustomQLinks=16;
+struct QLinkTarget {
+    QLinkParameter parameter=QLinkParameter::None;
+    int pad=0, slot=0, control=0;
+    InsertEffect effect=InsertEffect::None;
+};
+struct ProgramInfo {
+    std::string name;
+    ProgramType type=ProgramType::Drum;
+    bool used=false;
+    EmptyPadColorMode emptyPadColor=EmptyPadColorMode::Off;
+    PadOffColorMode padOffColor=PadOffColorMode::Dim;
+    PadOnColorMode padOnColor=PadOnColorMode::Velocity;
+    // Older projects used the Keygroup type for single-pad transposition.
+    bool keyZones=false;
+    int clipLaunchDivision=4; // 0 immediate, 1 bar, 4 beat, 16 step
+    int midiChannel=1, midiFirstNote=36;
+    bool customQLinks=false;
+    std::array<QLinkTarget,CustomQLinks> qLinks{};
 };
 struct InsertState {
     InsertEffect effect=InsertEffect::None;
@@ -298,6 +307,7 @@ struct Snapshot {
         return sequences[index].meter().quarterNotes()*Rate*60./tempoAtBar(index,bar);
     }
 };
+double customQLinkValue(const Snapshot& snapshot,int index);
 class Engine {
 public:
     Engine(); ~Engine();
@@ -309,6 +319,8 @@ public:
     bool editSample(int pad,SampleEditAction action,const std::string& folder,std::string& error);
     bool splitSampleRegion(int pad,int slices,const std::string& folder,std::string& error);
     int splitSampleRegion(int pad,SampleSplitMode mode,int setting,const std::string& folder,std::string& error);
+    int assignSampleSlices(int pad,SampleSplitMode mode,int setting,const std::string& folder,int& program,std::string& error);
+    int splitSampleAtMarkers(int pad,const std::vector<double>& markers,const std::string& folder,int* program,std::string& error);
     bool canUndoSampleEdit(int pad);
     bool undoSampleEdit(int pad,std::string& error);
     bool preview(const std::string& path,std::string& error);
@@ -347,6 +359,10 @@ public:
     int createProgram(const std::string& name,ProgramType type=ProgramType::Drum);
     void setClipLaunchDivision(int division);
     void setMidiProgram(int channel,int firstNote);
+    void setCustomQLinksEnabled(bool enabled);
+    bool customQLinksEnabled();
+    bool setQLinkTarget(int index,QLinkTarget target,int expectedProgram=-1);
+    bool setCustomQLink(int index,double value,bool relative,int automationStep=-1);
     int readMidiOutput(uint32_t* messages,int capacity);
     int addAudioRegion(int pad,int absoluteStep);
     bool setAudioRegion(int index,const AudioRegion& region);
@@ -436,6 +452,8 @@ public:
     bool exportSongWav(const std::string&,std::string& error);
     bool open(const std::string&,std::string& error,const std::string& sampleRoot={});
 private:
+    int createSampleSlices(int pad,SampleSplitMode mode,int setting,const std::string& folder,int* program,std::string& error,
+                           const std::vector<double>* markers=nullptr);
     bool exportWav(const std::string&,std::string& error,bool song);
     bool loadLayerImpl(int pad,int layer,const std::string& path,std::string& error,bool resetEdit);
     struct Impl; std::unique_ptr<Impl> impl;

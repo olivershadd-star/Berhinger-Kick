@@ -75,6 +75,10 @@ jobs:
           body: |
             Windows x64 portable build tested by GitHub Actions.
 
+            Version 1.3.0 preview adds manual slice markers, assignment of
+            slices to a new Drum Program, and custom Q-Links stored per Program
+            with two controller banks.
+
             Version 1.2.0 preview adds Audio regions on the pattern timeline,
             external MIDI Programs with a WinMM MIDI output, time signatures,
             and tempo markers by measure.

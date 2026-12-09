@@ -1228,13 +1228,19 @@ void Engine::clearTrackAutomation(int track,TrackAutomationParameter parameter){
     if(track<0||track>=Pads)return;std::lock_guard<std::mutex> lock(impl->mutex);auto& automation=impl->state.sequences[impl->state.sequence].trackAutomation[track];
     (parameter==TrackAutomationParameter::Level?automation.level:automation.pan).fill(AutomationUnset);
 }
-void Engine::setEffectAutomationPoint(int pad,int slot,int parameter,int absoluteStep,double value){
-    if(pad<0||pad>=Pads||slot<0||slot>=InsertSlots||parameter<0||parameter>=InsertParameters||absoluteStep<0||absoluteStep>=MaxSequenceSteps||!std::isfinite(value))return;
-    std::lock_guard<std::mutex> lock(impl->mutex);auto& sequence=impl->state.sequences[impl->state.sequence];if(absoluteStep>=sequence.bars*Steps)return;
+static void writeEffectPoint(SequenceData& sequence,int pad,int slot,int parameter,int absoluteStep,double value){
+    if(!sequence.activeStep(absoluteStep))return;
     EffectAutomationLane* target=nullptr;for(auto& lane:sequence.effectAutomation)if(lane.pad==pad&&lane.slot==slot&&lane.parameter==parameter){target=&lane;break;}
     if(!target)for(auto& lane:sequence.effectAutomation)if(lane.pad<0||std::all_of(lane.values.begin(),lane.values.end(),[](int point){return point==AutomationUnset;})){lane=EffectAutomationLane{};lane.pad=pad;lane.slot=slot;lane.parameter=parameter;target=&lane;break;}
     if(target)target->values[absoluteStep]=std::clamp(int(std::lround(std::clamp(value,0.,1.)*AutomationResolution)),0,AutomationResolution);
 }
+void Engine::setEffectAutomationPoint(int pad,int slot,int parameter,int absoluteStep,double value){
+    if(pad<0||pad>=Pads||slot<0||slot>=InsertSlots||parameter<0||parameter>=InsertParameters||!std::isfinite(value))return;
+    std::lock_guard<std::mutex> lock(impl->mutex);
+    auto& state=impl->state;
+    writeEffectPoint(state.sequences[state.sequence],pad,slot,parameter,absoluteStep,value);
+}
+#include "qlink.inc"
 void Engine::clearEffectAutomationPoint(int pad,int slot,int parameter,int absoluteStep){
     if(absoluteStep<0||absoluteStep>=MaxSequenceSteps)return;std::lock_guard<std::mutex> lock(impl->mutex);auto& sequence=impl->state.sequences[impl->state.sequence];
     for(auto& lane:sequence.effectAutomation)if(lane.pad==pad&&lane.slot==slot&&lane.parameter==parameter){lane.values[absoluteStep]=AutomationUnset;return;}
@@ -1619,11 +1625,17 @@ bool Engine::save(const std::string& path,std::string& error){
     const bool hasMidi=std::any_of(s.programs.begin(),s.programs.end(),[](const auto& program){return program.type==ProgramType::Midi;});
     const bool hasAudio=std::any_of(s.programs.begin(),s.programs.end(),[](const auto& program){return program.type==ProgramType::Audio;})
         ||std::any_of(s.sequences.begin(),s.sequences.end(),[](const auto& sequence){return !sequence.audioRegions.empty();});
-    const bool writeMidiPrograms=hasMidi||hasAudio;
+    const bool hasQLinks=std::any_of(s.programs.begin(),s.programs.end(),[](const auto& program){
+        return program.customQLinks||std::any_of(program.qLinks.begin(),program.qLinks.end(),[](const auto& target){
+            return target.parameter!=QLinkParameter::None;
+        });
+    });
+    const bool writeAudioRegions=hasAudio||hasQLinks;
+    const bool writeMidiPrograms=hasMidi||writeAudioRegions;
     const bool writeBarTiming=hasBarTiming||writeMidiPrograms;
     const bool writeClipGrids=hasClip||writeBarTiming;
     const bool writeTempos=hasLocalTempo||writeClipGrids;
-    std::ofstream f(std::filesystem::u8path(path));if(!f){error="Impossible d'enregistrer.";return false;}f<<std::setprecision(17)<<"KICKLAB "<<(hasAudio?25:hasMidi?24:hasBarTiming?23:hasClip?22:hasLocalTempo?21:hasSwing?20:hasChordSettings?19:keygroupCount?18:hasHarmony?17:16)<<'\n'<<s.tempo<<' '<<s.volume<<' '<<s.group<<' '<<s.selectedTrack<<'\n';
+    std::ofstream f(std::filesystem::u8path(path));if(!f){error="Impossible d'enregistrer.";return false;}f<<std::setprecision(17)<<"KICKLAB "<<(hasQLinks?26:hasAudio?25:hasMidi?24:hasBarTiming?23:hasClip?22:hasLocalTempo?21:hasSwing?20:hasChordSettings?19:keygroupCount?18:hasHarmony?17:16)<<'\n'<<s.tempo<<' '<<s.volume<<' '<<s.group<<' '<<s.selectedTrack<<'\n';
     f<<"PROGRAMS "<<Programs<<'\n';for(int program=0;program<Programs;++program){const auto& info=s.programs[program];f<<"PROGRAM "<<program<<' '<<info.used<<' '<<int(info.type)<<' '<<std::quoted(info.name)<<' '<<int(info.emptyPadColor)<<' '<<int(info.padOffColor)<<' '<<int(info.padOnColor)<<'\n';for(int p=0;p<Pads;++p){const auto& e=edits[program][p];f<<"PAD "<<p<<' '<<int(e.samplePlay)<<' '<<int(e.layerPlay)<<' '<<e.chokeGroup<<' '<<e.color;writePadSettings(f,e);f<<' '<<e.pan<<' '<<e.mute<<'\n';for(int layer=0;layer<PadLayers;++layer){const auto& item=layers[program][p][layer];f<<"LAYER "<<layer<<' '<<std::quoted(item.path)<<' '<<item.velocityStart<<' '<<item.velocityEnd<<' '<<item.reverse<<'\n';}}}
     if(keygroupCount||hasChordSettings||hasSwing||writeTempos){
         f<<"KEYGROUPS "<<keygroupCount<<'\n';
@@ -1679,12 +1691,21 @@ bool Engine::save(const std::string& path,std::string& error){
         f<<"MIDI_PROGRAMS "<<Programs<<'\n';
         for(const auto& program:s.programs)f<<program.midiChannel<<' '<<program.midiFirstNote<<'\n';
     }
-    if(hasAudio){
+    if(writeAudioRegions){
         f<<"AUDIO_REGIONS "<<Sequences<<'\n';
         for(const auto& sequence:s.sequences){
             f<<sequence.audioRegions.size()<<'\n';
             for(const auto& region:sequence.audioRegions)
                 f<<region.pad<<' '<<region.step<<' '<<region.length<<' '<<region.offset<<' '<<region.level<<'\n';
+        }
+    }
+    if(hasQLinks){
+        f<<"QLINKS "<<Programs<<'\n';
+        for(const auto& program:s.programs){
+            f<<program.customQLinks;
+            for(const auto& target:program.qLinks)
+                f<<' '<<int(target.parameter)<<' '<<target.pad<<' '<<target.slot<<' '<<target.control<<' '<<int(target.effect);
+            f<<'\n';
         }
     }
     f<<"SONG "<<s.songLength<<'\n';for(int index=0;index<s.songLength;++index)f<<"STEP "<<s.song[index].sequence<<' '<<s.song[index].repeats<<'\n';
@@ -1836,7 +1857,7 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
     std::string tag;int version;Snapshot s;
     for(int index=0;index<Programs;++index){s.programs[index].name=index<Groups?"Drum Program "+std::string(1,char('A'+index)):"Program "+std::to_string(index+1);s.programs[index].used=index<Groups;}
     for(int index=0;index<Sequences;++index){s.sequences[index].name="Sequence "+std::to_string(index+1);s.sequences[index].program=index<Groups?index:0;}
-    if(!(f>>tag>>version>>s.tempo>>s.volume)||tag!="KICKLAB"||(version<1||version>25)||!std::isfinite(s.tempo)||!std::isfinite(s.volume)||s.tempo<40||s.tempo>240||s.volume<0||s.volume>1){error="Projet KICKLAB invalide.";return false;}
+    if(!(f>>tag>>version>>s.tempo>>s.volume)||tag!="KICKLAB"||(version<1||version>26)||!std::isfinite(s.tempo)||!std::isfinite(s.volume)||s.tempo<40||s.tempo>240||s.volume<0||s.volume>1){error="Projet KICKLAB invalide.";return false;}
     std::array<std::array<std::array<std::string,PadLayers>,Pads>,Programs> bankPaths{};std::array<std::array<PadEdit,Pads>,Programs> bankEdits{};
     std::array<std::array<std::array<int,PadLayers>,Pads>,Programs> velocityStart{},velocityEnd{};std::array<std::array<std::array<bool,PadLayers>,Pads>,Programs> reverse{};
     for(auto& program:velocityStart)for(auto& pad:program)pad.fill(1);for(auto& program:velocityEnd)for(auto& pad:program)pad.fill(127);
@@ -1983,6 +2004,23 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
                         error="Région audio invalide.";
                         return false;
                     }
+                }
+            }
+        }
+        if(version>=26){
+            int count=0;
+            if(!(f>>tag>>count)||tag!="QLINKS"||count!=Programs){error="Assignations Q-Link manquantes.";return false;}
+            for(auto& program:s.programs){
+                if(!(f>>program.customQLinks)){error="Mode Q-Link invalide.";return false;}
+                for(auto& target:program.qLinks){
+                    int parameter=0,effect=0;
+                    if(!(f>>parameter>>target.pad>>target.slot>>target.control>>effect)){
+                        error="Assignation Q-Link incomplète.";
+                        return false;
+                    }
+                    target.parameter=QLinkParameter(parameter);
+                    target.effect=InsertEffect(effect);
+                    if(!validQLinkTarget(target)){error="Cible Q-Link invalide.";return false;}
                 }
             }
         }

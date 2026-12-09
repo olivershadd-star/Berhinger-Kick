@@ -58,3 +58,12 @@ Les pistes Audio à régions, les Programs MIDI de sortie, les signatures et cha
 | Mesures et signatures | [MTTempoMgr](../upstream/0700-AAM/Kick/modules/engine/audio_engine/engine/mt_audio_transport.cpp) | Treize signatures et repères BPM à la mesure. Transport, Song, grille et export calculent la durée au tempo actif. |
 
 Il reste le placement hors grille, le Warp en temps réel, l’affectation directe des tranches, le mapping général des Q-Links, la modulation et le routage des bus. Le modèle Windows affecte encore un Program actif par séquence.
+
+## 1.3.0 preview
+
+| Fonction | Référence publiée | Portage Windows |
+|---|---|---|
+| Découpe manuelle et affectation | [SampleEditorAssign](../upstream/0700-AAM/Kick/modules/kick_ui/audio_components/sample_editor/kick_SampleEditorAssign.cpp) et [SampleEditorData](../upstream/0700-AAM/Kick/modules/kick_ui/audio_components/sample_editor/kick_SampleEditorData.cpp) | Marqueurs à la souris. Création d’un Drum Program avec une tranche WAV par pad. Les tranches sont écrites dans `samples/Editions/Tranches`. |
+| Q-Links personnalisables | [KnobEdit](../upstream/0700-AAM/Kick/modules/kick_ui/modes/knobedit/kick_KnobEdit.cpp) | Modes Écran et Custom, deux banques de huit cibles mémorisées dans le projet par Program. Master, mixage, paramètres de pad, ADSR et inserts. L’automation prend en charge les niveaux, panoramiques de piste et paramètres FX. |
+
+Le placement hors grille, le Warp en temps réel, la modulation des voix et les bus d’envoi restent à porter.

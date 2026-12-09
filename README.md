@@ -8,6 +8,8 @@ Portage communautaire indépendant à partir du code source de Behringer KICK (M
 
 [**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.0.0/KickLab-Windows-x64-1.0.0.zip) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-1.0.0-Mode-emploi-FR.pdf) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.0.0) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
+La **1.3.0 preview** ajoute les marqueurs de découpe manuelle, l’affectation des tranches à un nouveau Program et les Q-Links personnalisables. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.3.0-preview)
+
 La **1.2.0 preview** ajoute les Programs Audio et MIDI, les signatures rythmiques et les repères de tempo à la mesure. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.2.0-preview)
 
 La **1.1.0 preview** ajoute le Program Clip, le tempo par séquence, la découpe au tempo et par attaques, et l’étirement hors ligne à hauteur préservée. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.1.0-preview)

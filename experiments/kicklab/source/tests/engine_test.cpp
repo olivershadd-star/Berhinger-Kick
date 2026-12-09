@@ -464,6 +464,83 @@ void testAudioRegions(const std::filesystem::path& directory){
     check(engine.snapshot().sequences[0].audioRegions.size()==4,"duplicate bar lost audio regions");
     check(engine.clearBar(0,1)&&engine.snapshot().sequences[0].audioRegions.size()==2,"clearing bar removed the wrong regions");
 }
+
+void testSliceAssignment(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto source=(directory/"slice-source.wav").u8string();
+    rampWav(source,4096);
+    check(engine.load(4,source,error),error.c_str());
+    int program=-1;
+    check(!engine.assignSampleSlices(4,SampleSplitMode::Equal,4,source,program,error)&&program<0,
+          "failed slice export published a program");
+    const auto manual=directory/"slice-manual";
+    check(engine.splitSampleAtMarkers(4,{.25,.875},manual.u8string(),nullptr,error)==3,
+          "manual markers did not produce three WAVs");
+    check(!engine.splitSampleAtMarkers(4,{.75,.25},manual.u8string(),&program,error)&&program<0,
+          "unordered cuts published a program");
+    const auto folder=directory/"slice-assignment";
+    check(engine.assignSampleSlices(4,SampleSplitMode::Equal,4,folder.u8string(),program,error)==4&&program>=0,
+          "slice assignment did not create an independent program");
+    check(engine.snapshot().paths[4]==source,"assigning slices rewrote the source pad");
+    engine.toggle(4,3);
+    check(engine.assignProgramToSequence(0,program),"could not activate the chopped program");
+    {
+        const auto snapshot=engine.snapshot();
+        for(int pad=0;pad<4;++pad){
+            check(snapshot.layers[pad][0].loaded&&std::abs(snapshot.durations[pad]-1024./Rate)<.00001,
+                  "slice was assigned to the wrong pad or length");
+            check(std::filesystem::u8path(snapshot.paths[pad]).parent_path()==folder,"slice path was not saved");
+        }
+        check(snapshot.pattern[4][3]&&!snapshot.layers[4][0].loaded,"slice program changed pattern events");
+    }
+    const auto project=(directory/"slice-program.kicklab").u8string();
+    const auto kit=(directory/"slice-program.kickkit").u8string();
+    check(engine.save(project,error)&&engine.saveKit(kit,folder.u8string(),error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    check(engine.snapshot().paths[3].find("tranche-04-")!=std::string::npos,"project lost the fourth slice");
+    check(engine.openKit(kit,folder.u8string(),error),error.c_str());
+    std::array<float,Block*2> output{};
+    engine.trigger(3);
+    engine.render(output.data());
+    check(std::any_of(output.begin(),output.end(),[](float value){return std::abs(value)>.05f;}),
+          "assigned slice is silent after kit reload");
+}
+
+void testCustomQLinks(const std::filesystem::path& directory){
+    using Parameter=QLinkParameter;
+    Engine engine;
+    std::string error;
+    check(engine.setQLinkTarget(0,{Parameter::TrackLevel,3}),"could not assign track level");
+    check(engine.setQLinkTarget(14,{Parameter::Pitch,2}),"could not assign pitch on the second bank");
+    check(engine.setQLinkTarget(15,{Parameter::Insert,2,0,0,InsertEffect::Lowpass}),"could not assign an insert");
+    engine.setCustomQLinksEnabled(true);
+    check(engine.setCustomQLink(0,.35,false,2)&&engine.setCustomQLink(14,1,true)&&
+          engine.setCustomQLink(15,.25,false,2),"custom Q-Link did not update its parameter");
+    {
+        const auto state=engine.snapshot();
+        check(state.sequences[0].tracks[3].level==.35&&state.sequences[0].trackAutomation[3].level[2]==350,
+              "track Q-Link did not write the assigned level and automation");
+        check(state.edits[2].semitones==1&&state.edits[2].inserts[0].parameters[0]==.25,
+              "pad Q-Link did not update pitch and FX");
+        const auto& lane=state.sequences[0].effectAutomation[0];
+        check(lane.pad==2&&lane.slot==0&&lane.values[2]==250,"FX Q-Link did not write automation");
+    }
+    engine.setInsertEffect(2,0,InsertEffect::PurestDrive);
+    check(!engine.setCustomQLink(15,.7,false),"Q-Link updated a replacement FX by mistake");
+    const auto project=(directory/"qlinks.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    const auto state=engine.snapshot();
+    check(engine.customQLinksEnabled()&&customQLinkValue(state,0)==.35&&
+          state.programs[0].qLinks[15].effect==InsertEffect::Lowpass&&customQLinkValue(state,15)<0,
+          "project did not restore Q-Link mode, targets or validity");
+    engine.setGroup(1);
+    check(!engine.customQLinksEnabled()&&!engine.setCustomQLink(0,.6,false),
+          "custom Q-Links leaked into another Program");
+}
 void testMelodicRecording(const std::filesystem::path& dir){
     Engine engine;
     std::string error;
@@ -1054,6 +1131,8 @@ int main(int argc,char**argv){try{
     testBarTiming(dir);
     testMidiProgram(dir);
     testAudioRegions(dir);
+    testSliceAssignment(dir);
+    testCustomQLinks(dir);
     testMelodicRecording(dir);
     testPolyphonicMelody(dir);
     testKeygroups(dir);
