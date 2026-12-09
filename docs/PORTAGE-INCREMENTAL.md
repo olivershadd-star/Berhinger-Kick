@@ -37,3 +37,14 @@ Une catégorie visible dans l'interface ne prouve donc pas qu'un instrument, un 
 - la version portable est testée, pas seulement compilée.
 
 Le port complet conservé sur `port/kick-original-windows` reste un inventaire utile : il montre quelles unités compilent et quels écrans existent. Il ne doit plus être distribué comme version jouable avant que les modules aient passé ces étapes séparément.
+
+## 1.1.0 preview
+
+| Fonction | Référence publiée | Portage Windows |
+|---|---|---|
+| Tempo de la séquence | [MTSequence et le tempo maître](../upstream/0700-AAM/Kick/modules/engine/audio_engine/engine/mt_audio_sequence.cpp) | BPM par séquence avec héritage du projet, enchaînement à la mesure et export Song à tempos mixtes. |
+| Program Clip | [MTClipProgram](../upstream/0700-AAM/Kick/modules/engine/audio_program/source/mt_audio_clip_program.cpp) et [voix Clip](../upstream/0700-AAM/Kick/modules/engine/audio_program/synth/clipProgram.cpp) | Pads one-shot ou boucle à bascule, lancement immédiat ou quantifié. La grille de lancement appartient au Program. |
+| Édition et Chop | [Requêtes de l’éditeur](../upstream/0700-AAM/Kick/modules/engine/audio_engine/engine/mt_sample_editor_interface.cpp) et [modes de découpe](../upstream/0700-AAM/Kick/modules/kick_ui/audio_components/sample_editor/kick_SampleEditorData.cpp) | Suppression, silence, normalisation et mono sur la région. Découpe égale, au BPM source ou au seuil. Les nouveaux WAV sont écrits dans `samples/Editions`. |
+| Étirement | [Commande Time Stretch](../upstream/0700-AAM/Kick/modules/engine/audio_engine/engine/mt_sample_editor_interface.cpp) | Le traitement publié renvoie `false`. Le portage calcule une copie hors ligne par recouvrement corrélé des formes d’onde, à la durée du tempo actif. |
+
+Les pistes Audio à régions, les Programs MIDI de sortie, les signatures et changements de tempo dans une même séquence, le décalage d’événements hors grille, le Warp en temps réel, l’affectation des tranches en une opération, le mapping général des Q-Links, la modulation des voix et les bus d’envoi restent à porter. Le catalogue utilisateur reste fixé à 100 effets.

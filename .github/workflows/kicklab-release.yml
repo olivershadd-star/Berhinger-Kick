@@ -72,6 +72,10 @@ jobs:
           body: |
             Windows x64 portable build tested by GitHub Actions.
 
+            Version 1.1.0 preview adds quantized Clip launches, per-sequence
+            tempos in playback and WAV export, beat and threshold slicing,
+            and offline pitch-preserving stretch to the active tempo.
+
             Version 1.0.0 adds external folders in Browser, 100 Airwindows
             effects, audio-input sampling, internal loop recording, equal WAV
             slices and stereo export of the complete Song arrangement. The

@@ -280,7 +280,7 @@ public:
         double sum=0;
         for(int i=0;i<count;++i)sum+=tempoTapIntervals[i];
         const double bpm=std::round(600000.*count/sum)/10.;
-        engine.setTempo(bpm);
+        engine.setPlaybackTempo(bpm);
         markProjectDirty();
         status=L"TAP · tempo réglé sur "+number(int(std::lround(bpm)))+L" BPM.";
     }
@@ -423,7 +423,7 @@ public:
     void load(const std::wstring& path){if(path.empty())return;std::string error;if(engine.load(selected,utf8(path),error)){markProjectDirty();status=L"WAV chargé sur le pad "+padName(selected)+L". Conversion à 48 kHz si nécessaire.";play(selected);}else MessageBoxW(window,wide(error).c_str(),L"Chargement WAV",MB_OK|MB_ICONINFORMATION);}
     void sampleMenu(){HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,700,L"Factory Sample Library");AppendMenuW(menu,MF_STRING,701,L"Importer depuis l'ordinateur");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,702,L"Ouvrir le dossier de la bibliothèque");POINT p;GetCursorPos(&p);int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);DestroyMenu(menu);if(choice==700)load(choose(false,false,library));else if(choice==701)load(choose(false,false));else if(choice==702)ShellExecuteW(window,L"open",library.c_str(),nullptr,nullptr,SW_SHOWNORMAL);}
 
-    void updateProjectTitle(){if(!window)return;const auto name=currentProject.empty()?L"Nouveau projet":currentProject.filename().wstring();SetWindowTextW(window,(L"KICK Lab 1.0.0 — "+name+(projectDirty?L" *":L"")).c_str());}
+    void updateProjectTitle(){if(!window)return;const auto name=currentProject.empty()?L"Nouveau projet":currentProject.filename().wstring();SetWindowTextW(window,(L"KICK Lab " KICKLAB_VERSION L" — "+name+(projectDirty?L" *":L"")).c_str());}
     void markProjectDirty(){if(!projectDirty){projectDirty=true;updateProjectTitle();}}
     bool saveProjectAs(){
         const auto suggested=currentProject.empty()?L"Nouveau-projet.kicklab":currentProject.filename().wstring();auto p=choose(true,true,currentProject.parent_path(),suggested);if(p.empty())return false;
@@ -559,7 +559,8 @@ public:
         if(module==lab::DisplayModule::NextSequence){engine.queueSequence(p);status=snapshot.playing?L"Next Sequence en attente : "+number(p+1):L"Séquence sélectionnée : "+number(p+1);flashed[p]=GetTickCount64()+180;return;}
         if(module==lab::DisplayModule::Song){songChoice=p;status=L"Song : séquence "+number(p+1)+L" prête à être ajoutée.";flashed[p]=GetTickCount64()+180;return;}
         const auto& sequence=snapshot.sequences[snapshot.sequence];
-        if((padMode==1||padMode==2)&&sequence.mode!=lab::PerformanceMode::Drum){
+        const bool clips=snapshot.programs[snapshot.program].type==lab::ProgramType::Clip;
+        if(!clips&&(padMode==1||padMode==2)&&sequence.mode!=lab::PerformanceMode::Drum){
             stepTrack=p;
             const auto notes=padMode==2?lab::chordForPad(sequence,p):lab::MelodyNotes{engine.performanceNote(p),-1,-1,-1};
             LiveKeys tap;
@@ -569,7 +570,7 @@ public:
             return;
         }
         velocity=inputVelocity(velocity);
-        if(snapshot.noteRepeat){
+        if(!clips&&snapshot.noteRepeat){
             syncRepeatMode(false);
             selectPad(p);
             if(held){endLiveMelody(*held);held->repeatPad=p;engine.setRepeatVoice(p,0,true,velocity);}
@@ -616,7 +617,7 @@ public:
             if(waveInput.recording())waveInput.stop(window);
             break;
         }
-        case lab::SurfaceAction::TempoDelta:engine.setTempo(engine.snapshot().tempo+event.value);markProjectDirty();break;
+        case lab::SurfaceAction::TempoDelta:engine.setPlaybackTempo(engine.snapshot().playbackTempo()+event.value);markProjectDirty();break;
         case lab::SurfaceAction::CenterTurn:if(tab==0)turnSurfaceMenu(event.value);break;
         case lab::SurfaceAction::CenterPush:if(tab==0)activateSurfaceMenu();break;
         case lab::SurfaceAction::CenterUp:if(tab==0)moveSurfaceMenu(0,-1);break;
@@ -1094,7 +1095,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR command,int show){
         if(app.smoke)app.smokeDeadline=GetTickCount64()+2500;
         WNDCLASSW c{};c.style=CS_DBLCLKS;c.hInstance=instance;c.lpfnWndProc=procedure;c.lpszClassName=L"KickLabWindow";c.hCursor=LoadCursor(nullptr,IDC_ARROW);c.hIcon=LoadIcon(nullptr,IDI_APPLICATION);RegisterClassW(&c);
         RECT r{0,0,DesignWidth,DesignHeight};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);
-        HWND h=CreateWindowExW(0,c.lpszClassName,L"KICK Lab 1.0.0",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,&app);
+        HWND h=CreateWindowExW(0,c.lpszClassName,L"KICK Lab " KICKLAB_VERSION,WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,nullptr,nullptr,instance,&app);
         if(!h)throw std::runtime_error("Impossible de créer la fenêtre Windows.");ShowWindow(h,show);UpdateWindow(h);MSG m;BOOL result;while((result=GetMessageW(&m,nullptr,0,0))>0){TranslateMessage(&m);DispatchMessageW(&m);}return result<0?1:0;
     }catch(const std::exception& e){MessageBoxW(nullptr,wide(e.what()).c_str(),L"KICK Lab",MB_OK|MB_ICONERROR);return 1;}
 }

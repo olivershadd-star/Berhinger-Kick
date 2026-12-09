@@ -225,13 +225,11 @@ public:
     lab::PadEdit edit;
     double projectTempo=120;
     double velocityGain=1.;
-    void trigger(double transpose=0,double velocity=1.,bool reverse=false,bool extendedPitch=false){
+    void trigger(double transpose=0,double velocity=1.,bool reverse=false,bool extendedPitch=false,bool loop=false){
         const double tempoRatio=edit.loopSync?projectTempo/std::clamp(edit.sourceBpm,40.,240.):1.;
         setSlice(edit.start,edit.end,std::pow(2.,(edit.semitones+transpose)/12.)*tempoRatio,edit.fadeMs,extendedPitch);
         setReverse(reverse);velocityGain=std::clamp(velocity,0.,1.);
-        // Pads are one-shots. Looping must only ever be enabled by a future,
-        // explicit KICK loop mode, never by importing or auditioning a WAV.
-        setLooping(false);
+        setLooping(loop);
         play(true);
         envelope=edit.attack<=0?1.:0.;
         envelopeStage=edit.attack<=0?(edit.decay<=0?EnvelopeStage::Sustain:EnvelopeStage::Decay):EnvelopeStage::Attack;
@@ -291,8 +289,8 @@ class PadPlayback : public SampleVoice {
     };
 public:
     std::unique_ptr<PadEffects> effects=std::make_unique<PadEffects>(edit);
-    void trigger(double transpose=0,double velocity=1.,bool reverse=false,bool extendedPitch=false){
-        SampleVoice::trigger(transpose,velocity,reverse,extendedPitch);
+    void trigger(double transpose=0,double velocity=1.,bool reverse=false,bool extendedPitch=false,bool loop=false){
+        SampleVoice::trigger(transpose,velocity,reverse,extendedPitch,loop);
         tail=effects->tailBlocks();
     }
     void release(){
@@ -307,6 +305,7 @@ public:
     bool isPlaying()const {
         return SampleVoice::isPlaying()||std::any_of(voices.begin(),voices.end(),[](const auto& voice){return voice.isPlaying();});
     }
+    bool isLoopPlaying()const { return isLooping()&&SampleVoice::isPlaying(); }
     double progress()const {
         if(SampleVoice::isPlaying())return SampleVoice::progress();
         for(const auto& voice:voices)if(voice.isPlaying())return voice.progress();

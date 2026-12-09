@@ -7,6 +7,7 @@ int editorDrag=0,editorDragStartY=0,selectedInsert=0,editorInsertPage=0;
 double editorDragStartRatio=0;
 static constexpr int SampleEditorActions=7;
 Box sampleEditorActionBox(int index)const{return {28+index*165,752,157,42};}
+Box sampleProcessBox()const{return {922,690,250,42};}
 void openSampleEditor(){
     tab=1;
     status=L"Couche principale : place les marqueurs sur la forme d'onde, puis choisis une action.";
@@ -16,28 +17,53 @@ void runSampleEditorAction(int index){
         HMENU menu=CreatePopupMenu();
         if(!menu)return;
         for(int count:{4,8,16})AppendMenuW(menu,MF_STRING,count,(number(count)+L" tranches égales").c_str());
+        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+        for(int division:{4,8,16})
+            AppendMenuW(menu,MF_STRING,100+division,(L"Au tempo source : 1/"+number(division)).c_str());
+        AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
+        for(int threshold:{12,24,36})
+            AppendMenuW(menu,MF_STRING,200+threshold,(L"Attaques : −"+number(threshold)+L" dBFS").c_str());
         POINT point;GetCursorPos(&point);
-        const int count=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,window,nullptr);
+        const int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,window,nullptr);
         DestroyMenu(menu);
-        if(!count)return;
+        if(!choice)return;
+        const auto mode=choice>=200?lab::SampleSplitMode::Threshold:choice>=100?lab::SampleSplitMode::Beat:lab::SampleSplitMode::Equal;
         const auto previousCursor=SetCursor(LoadCursor(nullptr,IDC_WAIT));
         std::string error;
-        const bool ok=engine.splitSampleRegion(selected,count,(library/L"Editions"/L"Tranches").u8string(),error);
+        const int count=engine.splitSampleRegion(selected,mode,choice%100,(library/L"Editions"/L"Tranches").u8string(),error);
         SetCursor(previousCursor);
-        status=ok?number(count)+L" WAV créés dans samples / Editions / Tranches.":wide(error);
+        status=count?number(count)+L" WAV créés dans samples / Editions / Tranches.":wide(error);
         return;
     }
     if(index==4){
         engine.trigger(selected);
         return;
     }
-    constexpr lab::SampleEditAction actions[]={lab::SampleEditAction::KeepRegion,
-        lab::SampleEditAction::Reverse,lab::SampleEditAction::FadeIn,lab::SampleEditAction::FadeOut};
+    using Action=lab::SampleEditAction;
+    constexpr Action regionActions[]={Action::KeepRegion,Action::Reverse,Action::FadeIn,Action::FadeOut};
+    constexpr Action processes[]={Action::DeleteRegion,Action::Silence,Action::Normalize,Action::StereoToMono,Action::StretchToTempo};
+    Action action=Action::KeepRegion;
+    if(index>=7){
+        HMENU menu=CreatePopupMenu();
+        if(!menu)return;
+        const auto snapshot=engine.snapshot();
+        const auto& edit=snapshot.edits[selected];
+        const std::wstring stretch=L"Étirement "+decimal(edit.sourceBpm,1)+L" → "+
+            decimal(snapshot.playbackTempo(),1)+L" BPM (hauteur préservée)";
+        const wchar_t* labels[]={L"Supprimer la région",L"Silencer la région",
+            L"Normaliser la région",L"Convertir la région en mono",stretch.c_str()};
+        for(int item=0;item<5;++item)AppendMenuW(menu,MF_STRING,item+1,labels[item]);
+        POINT point;GetCursorPos(&point);
+        const int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,point.x,point.y,0,window,nullptr);
+        DestroyMenu(menu);
+        if(!choice)return;
+        action=processes[choice-1];
+    }else if(index<4)action=regionActions[index];
     const auto previousCursor=SetCursor(LoadCursor(nullptr,IDC_WAIT));
     std::string error;
     const bool undo=index==5;
     const bool success=undo?engine.undoSampleEdit(selected,error):
-        engine.editSample(selected,actions[index],(library/L"Editions").u8string(),error);
+        engine.editSample(selected,action,(library/L"Editions").u8string(),error);
     SetCursor(previousCursor);
     if(success){
         markProjectDirty();
@@ -111,6 +137,10 @@ void editorClick(int x,int y,bool right){
         }
     }
     auto edit=engine.snapshot().edits[selected];
+    if(sampleProcessBox().contains(x,y)){
+        if(!right&&engine.snapshot().layers[selected][0].loaded)runSampleEditorAction(7);
+        return;
+    }
     for(int slot=0;slot<lab::InsertSlots;++slot)if(insertSlotBox(slot).contains(x,y)){selectedInsert=slot;editorInsertPage=0;return;}
     if(insertEffectBox().contains(x,y)){insertMenu();editorInsertPage=0;return;}
     if(insertBypassBox().contains(x,y)&&edit.inserts[selectedInsert].effect!=lab::InsertEffect::None){engine.setInsertBypass(selected,selectedInsert,!edit.inserts[selectedInsert].bypass);markProjectDirty();return;}
@@ -152,6 +182,7 @@ void paintEditor(HDC dc,const lab::Snapshot& s){
     constexpr const wchar_t* actions[]={L"Garder la région",L"Inverser",L"Fondu entrant",
                                         L"Fondu sortant",L"Jouer le pad",L"Annuler l’édition",L"Découper en tranches"};
     const bool hasSample=s.layers[selected][0].loaded;
+    if(hasSample)button(dc,sampleProcessBox(),L"Traiter la région…");
     const bool canUndo=engine.canUndoSampleEdit(selected);
     for(int index=0;index<SampleEditorActions;++index){
         auto box=sampleEditorActionBox(index);

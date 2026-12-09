@@ -4,6 +4,10 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
+**1.1.0 preview** ajoute le Program **Clip**, le tempo propre à chaque séquence et les traitements de la région sélectionnée. Depuis **Sampling**, tu peux découper un WAV sur la grille du tempo source ou d’après ses attaques. **Traiter la région…** propose notamment l’étirement au tempo sans transposition. Les copies vont dans `samples/Editions`.
+
+[Mode d’emploi de KICK 1.1.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.1.0-preview/KICK-1.1.0-Mode-emploi-FR.pdf)
+
 **La version 1.0.0** ajoute la source **PC** dans le Browser, 100 effets au total, les tranches WAV, la capture d’entrée, le Looper interne et l’export de l’arrangement Song. **TAP** règle le tempo et **RESTART** relance le pattern.
 
 La version 0.31.0 donne un accès direct à **MIDI CONTROL**, clarifie **PROGRAM MANAGER** et **SONG EDITOR**, et ajoute des pages dédiées pour **MACROS**, **NOTE REPEAT**, **FIXED VEL**, **SWING** et **VARIATION**. Dans STEP, sélectionne un pas sur l’écran B et règle vélocité, probabilité, ratchet et durée avec P5–P8. Les patterns avec du swing sont sauvegardés au format KICKLAB 20. **LOCK** reste réservé.

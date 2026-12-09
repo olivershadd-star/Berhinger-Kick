@@ -14,7 +14,7 @@ constexpr int Pads=16, Groups=8, Programs=16, PadLayers=4, PadColors=18, Steps=1
 constexpr float MasterCeiling=0.89125094f; // -1 dBFS sample-peak ceiling.
 constexpr int Sequences=16, MaxBars=4, MaxSequenceSteps=Steps*MaxBars, MaxSongSteps=32;
 constexpr int AutomationUnset=-1, AutomationResolution=1000, MaxEffectAutomationLanes=32;
-enum class ProgramType { Drum=0, Keygroup=1 };
+enum class ProgramType { Drum=0, Keygroup=1, Clip=2 };
 enum class EmptyPadColorMode { Off=0, Dim=1 };
 enum class PadOffColorMode { Off=0, Dim=1 };
 enum class PadOnColorMode { Off=0, Velocity=1, Full=2 };
@@ -31,6 +31,7 @@ struct ProgramInfo {
     PadOnColorMode padOnColor=PadOnColorMode::Velocity;
     // Older projects used the Keygroup type for single-pad transposition.
     bool keyZones=false;
+    int clipLaunchDivision=4; // 0 immediate, 1 bar, 4 beat, 16 step
 };
 struct KeyZone {
     int root=60, low=0, high=127;
@@ -134,7 +135,11 @@ struct LoopCaptureInfo {
     LoopCaptureState state=LoopCaptureState::Empty;
     int frames=0, total=0;
 };
-enum class SampleEditAction { KeepRegion, Reverse, FadeIn, FadeOut };
+enum class SampleEditAction {
+    KeepRegion, Reverse, FadeIn, FadeOut, DeleteRegion, Silence, Normalize,
+    StereoToMono, StretchToTempo
+};
+enum class SampleSplitMode { Equal, Beat, Threshold };
 struct TrackAutomation {
     // -1 means that no point exists at this step. Values use a fixed 0..1000
     // range so projects are deterministic and the audio thread never needs to
@@ -159,6 +164,7 @@ struct SequenceData {
     int program=0;
     int bars=1;
     int swing=50;
+    double localTempo=0; // zero follows the project tempo
     PerformanceMode mode=PerformanceMode::Drum;
     int sourcePad=12;
     int rootNote=48;
@@ -240,6 +246,7 @@ struct Snapshot {
     std::array<std::array<PadLayerInfo,PadLayers>,Pads> layers{};
     std::array<KeyZone,Pads> keyZones{};
     std::array<bool,Pads> active{};
+    std::array<bool,Pads> queuedClips{};
     std::array<PadEdit,Pads> edits{};
     std::array<double,Pads> durations{}, progress{};
     std::array<float,Pads> trackPeaks{};
@@ -253,6 +260,10 @@ struct Snapshot {
     // mixPeak is the summed floating-point bus before the Master fader;
     // preLimiterPeak is after that fader; peak is the final limited output.
     float mixPeak=0,peak=0,preLimiterPeak=0,limiterReductionDb=0;
+    double playbackTempo(int index)const {
+        return sequences[index].localTempo>0?sequences[index].localTempo:tempo;
+    }
+    double playbackTempo()const { return playbackTempo(sequence); }
 };
 class Engine {
 public:
@@ -264,6 +275,7 @@ public:
     bool relocateSampleReferences(const std::string& from,const std::string& to,bool directory,int copiedPad=-1);
     bool editSample(int pad,SampleEditAction action,const std::string& folder,std::string& error);
     bool splitSampleRegion(int pad,int slices,const std::string& folder,std::string& error);
+    int splitSampleRegion(int pad,SampleSplitMode mode,int setting,const std::string& folder,std::string& error);
     bool canUndoSampleEdit(int pad);
     bool undoSampleEdit(int pad,std::string& error);
     bool preview(const std::string& path,std::string& error);
@@ -300,6 +312,7 @@ public:
     bool copyBar(int sourceSequence,int sourceBar,int destinationSequence,int destinationBar);
     bool clearBar(int sequence,int bar);
     int createProgram(const std::string& name,ProgramType type=ProgramType::Drum);
+    void setClipLaunchDivision(int division);
     int duplicateProgram(int source,const std::string& name="");
     bool renameProgram(int program,const std::string& name);
     bool deleteProgram(int program);
@@ -313,6 +326,8 @@ public:
     void setProgramColorModes(EmptyPadColorMode emptyMode,PadOffColorMode offMode,PadOnColorMode onMode);
     void setSequenceBars(int bars);
     void setSequenceSwing(int swing);
+    void setLocalTempoEnabled(bool enabled);
+    void setPlaybackTempo(double tempo);
     void setViewBar(int bar);
     void setGroup(int group);
     void setPerformanceMode(PerformanceMode mode);
