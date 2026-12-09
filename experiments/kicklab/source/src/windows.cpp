@@ -143,6 +143,7 @@ public:
     std::array<BrowserState,lab::SurfaceDisplays> browsers{};
     int selected=0,tab=0;bool smoke=false,smokeFailed=false;int smokeStep=0;ULONGLONG smokeDeadline=0;UINT audioId=WAVE_MAPPER;std::array<MidiPort,8> midiPorts{};int midiId=-1;
     std::ofstream smokeTrace;
+    std::string smokeSampleBeforeEdit;
     int songChoice=0,songRepeats=1,songSelected=0,programSelected=0;
     std::array<lab::MidiCcBinding,lab::SurfaceMidiQLinks> midiQlinks{};std::array<lab::MidiPadBinding,lab::SurfaceMidiPads> midiPads{};std::array<lab::MidiCommandBinding,lab::MidiCommandCount> midiCommands{};int midiLearnTarget=-1,midiLearnPad=-1,midiLearnCommand=-1;unsigned midiLastPacked=0;unsigned midiMessageCount=0;bool midiProfileLoaded=false;std::wstring preferredMidiDevice;
     std::array<lab::MidiPadBinding,8> lpdPads{};std::array<lab::MidiCcBinding,8> lpdKnobs{};std::array<MacroTarget,8> macroTargets{};std::filesystem::path lpdProfile;int lpdLearnPad=-1,lpdLearnKnob=-1,lastEffectPad=-1,lastEffectSlot=-1,lastEffectParameter=-1;
@@ -960,7 +961,13 @@ public:
         case 16:smokeDoubleClick(400,141);break;       // load nested WAV
         case 17:{const auto file=std::filesystem::u8path(engine.snapshot().paths[selected]).filename().wstring();if(file!=L"Smoke.wav")smokeFailed=true;break;}
         case 18:smokeTestMidiAutomation();break;
-        case 19:smokeClick(184,153);break;             // Sampling
+        case 19:
+            // The MIDI test just returned from pattern B to Program A.
+            // Track the WAV on the current pad rather than the earlier
+            // Browser fixture, which was loaded into a different Program.
+            smokeSampleBeforeEdit=engine.snapshot().paths[selected];
+            smokeClick(184,153);
+            break;
         case 20:smokeClick(700,300);break;             // move the start marker
         case 21:SendMessageW(window,WM_LBUTTONUP,0,0);break;
         case 22:{
@@ -978,7 +985,7 @@ public:
         }
         case 24:{
             const auto sample=std::filesystem::u8path(engine.snapshot().paths[selected]);
-            if(sample.filename()!=L"Smoke.wav"||engine.canUndoSampleEdit(selected))smokeFailed=true;
+            if(sample!=std::filesystem::u8path(smokeSampleBeforeEdit)||engine.canUndoSampleEdit(selected))smokeFailed=true;
             break;
         }
         case 25:smokeTestMelodyDuration();break;
