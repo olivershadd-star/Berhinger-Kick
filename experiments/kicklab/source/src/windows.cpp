@@ -789,12 +789,19 @@ public:
         SendMessageW(window,WM_LBUTTONUP,0,coordinates);
         const auto state=engine.snapshot();
         const auto& sequence=state.sequences[15];
+        const auto* harmony=sequence.melodyEvent(0,64);
         if(sequence.melody[0]!=60||sequence.melodyEvents[0].length!=3||
            sequence.melodyEvents[0].velocity!=91||
-           !sequence.melodyEvent(0,64)||sequence.melodyEvent(0,64)->length!=1||
-           sequence.melodyEvent(0,64)->velocity!=81||
+           !harmony||harmony->length!=1||harmony->velocity!=81||
            sequence.melody[3]!=61||sequence.melodyEvents[3].length!=2||
-           sequence.melody[5]!=62||sequence.melodyEvents[5].length!=3)smokeFailed=true;
+           sequence.melody[5]!=62||sequence.melodyEvents[5].length!=3){
+            for(int step=0;step<lab::Steps;++step)
+                sequence.forMelodyNotes(step,[&](int note,const lab::StepEvent& event){
+                    smokeTrace<<"Recorded note "<<note<<" at step "<<step<<", length "<<event.length
+                              <<", velocity "<<event.velocity<<std::endl;
+                });
+            smokeFailed=true;
+        }
         engine.stop();
         recordArmed=false;
     }

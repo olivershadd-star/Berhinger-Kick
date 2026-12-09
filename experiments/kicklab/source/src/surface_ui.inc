@@ -1546,7 +1546,9 @@ bool maschineClick(int x,int y,bool right){
         if(right&&padMode==0){selectPad(p);sampleMenu();return true;}
         if(!right){
             dispatch({lab::SurfaceAction::PadPress,p},&mouseMelody);
-            if(mouseMelody)SetCapture(window);
+            // The scripted Win32 press supplies its own release. It does not
+            // own the CI desktop's physical mouse capture.
+            if(mouseMelody&&!smoke)SetCapture(window);
         }else{
             LiveKeys tap;
             dispatch({lab::SurfaceAction::PadPress,p},&tap);
