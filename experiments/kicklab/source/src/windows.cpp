@@ -774,7 +774,7 @@ public:
         const int clientY=std::clamp(designY*std::max(1,height)/DesignHeight,0,std::max(0,height-1));
         PostMessageW(window,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(clientX,clientY));
     }
-    static constexpr int InteractionSmokeSteps=31;
+    static constexpr int InteractionSmokeSteps=32;
     void smokeTestMidiAutomation(){
         using T=lab::MidiCommandTarget;
         const auto savedCommands=midiCommands;
@@ -1083,6 +1083,27 @@ public:
         midiCommands=savedCommands;
     }
 
+    void smokeTestTimingAndRouting(){
+        tab=0;
+        surface.shift=true;
+        const auto scene=sideCommandBox(1);
+        smokeClick(scene.x+scene.w/2,scene.y+scene.h/2);
+        surface.shift=false;
+        if(surface.displays[0].module!=lab::DisplayModule::Routing||
+           surface.displays[1].module!=lab::DisplayModule::Routing){smokeFailed=true;return;}
+        selectTrack(0);
+        setRoutingRatio(0,0,.4);
+        engine.setPerformanceMode(lab::PerformanceMode::Drum);
+        showSurfaceEvents(0);
+        activateSurfaceSoft(0,3);
+        setSurfaceEventRatio(0,3,.25);
+        auto state=std::make_unique<lab::Snapshot>();
+        engine.snapshotInto(*state);
+        const auto& sequence=state->sequences[state->sequence];
+        if(sequence.tracks[0].sends[0]!=.4||
+           sequence.drumEvents[0][state->viewBar*lab::Steps+eventStep].timingOffset!=-25)smokeFailed=true;
+    }
+
     void advanceInteractionSmokeTest(){
         // Exercise the real Win32 mouse route rather than merely opening the
         // window. This catches regressions in hit testing, Pad/KICK switching,
@@ -1143,6 +1164,7 @@ public:
         case 28:smokeTestLibraryManagement();break;
         case 29:smokeTestExternalBrowser();break;
         case 30:smokeTestCustomQLinks();break;
+        case 31:smokeTestTimingAndRouting();break;
         default:break;
         }
         if(!failedBefore&&smokeFailed)smokeTrace<<"Assertion failed at step "<<(smokeStep-1)<<std::endl;

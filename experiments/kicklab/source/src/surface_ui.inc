@@ -2177,8 +2177,8 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
         const auto title=display==0?L"PISTE "+number(snapshot.selectedTrack+1)+L" · ENVOIS":L"RETOUR "+number(routingBus+1);
         const auto subtitle=display==0?(route.programOverride<0?L"Program du pattern":wide(snapshot.programs[route.programOverride].name)+L" · pad "+number(route.sourcePad+1)):
             (send.insert.effect==lab::InsertEffect::None?L"Aucun effet":wide(lab::insertEffectName(send.insert.effect)));
-        text(dc,{box.x+14,box.y+9,box.w-28,24},title,12,focused?accent:muted,FW_SEMIBOLD);
-        text(dc,{box.x+14,box.y+41,box.w-28,28},subtitle,11,ink,FW_SEMIBOLD,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        text(dc,{box.x+14,box.y+9,190,24},title,12,focused?accent:muted,FW_SEMIBOLD);
+        text(dc,{box.x+211,box.y+9,box.w-225,24},subtitle,10,ink,FW_SEMIBOLD,DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         for(int knob=0;knob<4;++knob){
             const auto row=surfaceMixerTrackBox(display,knob);
             const auto name=display==0?L"Vers retour "+number(knob+1):
