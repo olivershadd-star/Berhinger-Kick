@@ -1,3 +1,9 @@
+KICK Lab 1.4.0 preview — Timing et routage
+
+La suite AudioEngine vérifie les 200 effets Airwindows, les départs de notes avancées ou retardées, le Warp sur une sinusoïde, le LFO de panoramique, la lecture simultanée de deux Programs, les quatre retours et la réouverture des nouveaux réglages. Windows portable est compilé et testé par le workflow de la release. Le répertoire upstream a été vérifié sur 3 183 fichiers.
+
+Résultats historiques
+
 KICK Lab 0.30.0 — Gestion de la bibliothèque
 
 Compilation MSVC native et tests audio sur GitHub Actions : réussis.

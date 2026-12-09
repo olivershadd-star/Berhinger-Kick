@@ -186,7 +186,8 @@ enum class DisplayModule {
     Sampler,
     MidiProgram,
     AudioTimeline,
-    QLinks
+    QLinks,
+    Routing
 };
 
 // A display is only a view onto the shared engine state. Two bindings can show

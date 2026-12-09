@@ -1097,6 +1097,141 @@ void testSamplingAndSong(const std::filesystem::path& directory){
     check(engine.snapshot().edits[0].inserts[0].effect==InsertEffect::PitchNasty,"new effect ID changed on reload");
 }
 
+void testMicroTimingAndWarp(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto sample=(directory/"timing-ramp.wav").u8string();
+    rampWav(sample,200);
+    check(engine.load(0,sample,error),error.c_str());
+    auto edit=engine.snapshot().edits[0];
+    edit.fadeMs=0;
+    engine.setEdit(0,edit);
+    engine.toggle(0,1);
+    auto onset=[&](int offset){
+        engine.stop();
+        StepEvent event;
+        event.timingOffset=offset;
+        engine.setStepEvent(0,1,event);
+        engine.setPlaying(true);
+        std::array<float,Block*2> output{};
+        for(int start=0;start<9000;start+=Block){
+            engine.render(output.data());
+            for(int frame=0;frame<Block;++frame)
+                if(output[2*frame]>.0001f)return start+frame;
+        }
+        return -1;
+    };
+    check(std::abs(onset(-25)-4500)<=2,"advanced drum onset did not follow its offset");
+    check(std::abs(onset(25)-7500)<=2,"delayed drum onset did not follow its offset");
+    engine.stop();
+
+    const auto tone=(directory/"warp-tone.wav").u8string();
+    wav(tone,Rate,1,Rate/2);
+    check(engine.load(0,tone,error),error.c_str());
+    edit=engine.snapshot().edits[0];
+    edit.warp=true;
+    edit.loopSync=true;
+    edit.sourceBpm=120;
+    edit.fadeMs=0;
+    engine.setTempo(60);
+    engine.setEdit(0,edit);
+    engine.trigger(0);
+    std::array<float,Block*2> output{};
+    int crossings=0,lastSound=-1;
+    float previous=0;
+    for(int start=0;start<Rate+Block;start+=Block){
+        engine.render(output.data());
+        for(int frame=0;frame<Block;++frame){
+            const int position=start+frame;
+            const float value=output[2*frame];
+            if(std::abs(value)>.002f)lastSound=position;
+            if(position>=12000&&position<36000&&previous<=0&&value>0)++crossings;
+            previous=value;
+        }
+    }
+    check(lastSound>=Rate-8&&lastSound<Rate,"Warp failed to adapt sample duration");
+    check(crossings>=210&&crossings<=230,"Warp audibly transposed the test tone");
+    engine.stop();
+    edit.warp=false;
+    edit.loopSync=false;
+    edit.lfoShape=3;
+    edit.lfoRate=4;
+    edit.lfoPan=1;
+    engine.setEdit(0,edit);
+    engine.trigger(0);
+    engine.render(output.data());
+    double left=0,right=0;
+    for(int frame=0;frame<Block;++frame){
+        left+=std::abs(output[2*frame]);
+        right+=std::abs(output[2*frame+1]);
+    }
+    check(right>1.&&left<1e-5,"per-voice LFO pan did not reach the audio path");
+    edit.warp=true;
+    engine.setEdit(0,edit);
+    const auto kit=(directory/"warp-kit.kickkit").u8string();
+    const auto project=(directory/"warp-project.kicklab").u8string();
+    check(engine.saveKit(kit,directory.u8string(),error)&&engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    auto state=engine.snapshot();
+    check(state.edits[0].warp&&state.edits[0].lfoShape==3&&state.edits[0].lfoRate==4&&
+          state.sequences[0].drumEvents[0][1].timingOffset==25,"project lost pad modulation or timing");
+    engine.resetProject();
+    check(engine.openKit(kit,directory.u8string(),error),error.c_str());
+    state=engine.snapshot();
+    check(state.edits[0].warp&&state.edits[0].lfoPan==1,"kit lost Warp or modulation");
+}
+
+void testTrackRoutingAndReturns(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto left=(directory/"routed-left.wav").u8string();
+    const auto right=(directory/"routed-right.wav").u8string();
+    wav(left,Rate,1,2048,220,4000);
+    wav(right,Rate,1,2048,330,4000);
+    check(engine.load(0,left,error),error.c_str());
+    const int extra=engine.createProgram("Second kit");
+    check(extra>=0&&engine.assignProgramToSequence(1,extra),"cannot create routed kit");
+    engine.selectSequence(1);
+    check(engine.load(5,right,error),error.c_str());
+    engine.selectSequence(0);
+    check(engine.assignTrackProgram(1,extra,5),"cannot assign track to second kit");
+    check(!engine.deleteProgram(extra),"a Program reachable through a track could be deleted");
+    engine.toggle(0,0);
+    engine.toggle(1,0);
+    engine.setTrackPan(0,-1);
+    engine.setTrackPan(1,1);
+    auto render=[&]{
+        engine.stop();
+        engine.setPlaying(true);
+        std::array<float,Block*2> output{};
+        engine.render(output.data());
+        std::array<double,2> energy{};
+        for(int frame=0;frame<Block;++frame)
+            for(int channel=0;channel<2;++channel)energy[channel]+=std::abs(output[2*frame+channel]);
+        return energy;
+    };
+    const auto dry=render();
+    check(dry[0]>1&&dry[1]>1,"both Programs did not play in the first block");
+    engine.setTrackMute(1,true);
+    const auto muted=render();
+    check(muted[0]>1&&muted[1]<1e-5,"mute did not isolate the routed track");
+    engine.setTrackMute(1,false);
+    engine.setReturnEffect(2,InsertEffect::PurestGain);
+    engine.setReturnLevel(2,.8);
+    engine.setTrackSend(0,2,.75);
+    engine.setTrackSend(1,2,.5);
+    const auto summed=render();
+    check(summed[0]>dry[0]*1.3&&summed[1]>dry[1]*1.2,"shared FX return did not mix both sends");
+    const auto project=(directory/"routed-returns.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    const auto restored=render();
+    check(std::abs(restored[0]-summed[0])<.001&&std::abs(restored[1]-summed[1])<.001,
+          "project did not reproduce the saved track routes and returns");
+}
+
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -1133,6 +1268,8 @@ int main(int argc,char**argv){try{
     testAudioRegions(dir);
     testSliceAssignment(dir);
     testCustomQLinks(dir);
+    testMicroTimingAndWarp(dir);
+    testTrackRoutingAndReturns(dir);
     testMelodicRecording(dir);
     testPolyphonicMelody(dir);
     testKeygroups(dir);
@@ -1310,7 +1447,7 @@ int main(int argc,char**argv){try{
     auto driveThenLow=dry;driveThenLow.inserts[0]=lowThenDrive.inserts[1];driveThenLow.inserts[1]=lowThenDrive.inserts[0];auto secondOrder=measure(driveThenLow);double orderDifference=0;
     for(size_t i=0;i<firstOrder.size();++i)orderDifference+=std::pow(firstOrder[i]-secondOrder[i],2);
     check(orderDifference>dryEnergy*1e-8,"insert slot order does not affect processing order");
-    check(insertEffectCatalog().size()==100,"effect catalog is incomplete");
+    check(insertEffectCatalog().size()==200,"effect catalog is incomplete");
     std::string silentEffects;
     for(const auto& info:insertEffectCatalog()){
         check(info.parameterCount==insertParameterCount(info.effect),"effect parameter count mismatch");

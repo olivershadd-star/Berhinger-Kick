@@ -443,7 +443,7 @@ int Engine::createSampleSlices(int pad,SampleSplitMode mode,int setting,const st
                     const size_t point=size_t(frame)*layer.waveform.size()/(stop-start);
                     layer.waveform[point]=std::max(layer.waveform[point],std::abs(fragment.samples[0][frame]));
                 }
-                layer.file=std::make_unique<AudioFile<float>>(std::move(fragment));
+                layer.file=std::make_shared<AudioFile<float>>(std::move(fragment));
             }
         }
         if(program){

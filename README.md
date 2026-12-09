@@ -8,6 +8,8 @@ Portage communautaire indépendant à partir du code source de Behringer KICK (M
 
 [**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.0.0/KickLab-Windows-x64-1.0.0.zip) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-1.0.0-Mode-emploi-FR.pdf) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.0.0) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
+La **1.4.0 preview** porte le décalage d’événements, le Warp pendant la lecture, le LFO de voix et le routage par piste avec quatre retours FX. Le catalogue contient 200 effets Airwindows. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.4.0-preview)
+
 La **1.3.0 preview** ajoute les marqueurs de découpe manuelle, l’affectation des tranches à un nouveau Program et les Q-Links personnalisables. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.3.0-preview)
 
 La **1.2.0 preview** ajoute les Programs Audio et MIDI, les signatures rythmiques et les repères de tempo à la mesure. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.2.0-preview)
@@ -116,7 +118,7 @@ Ouvre **Gérer** dans le Browser ou fais un clic droit sur une ligne.
 | Synchroniser une boucle au tempo du pattern | **PITCH / PAD EDIT → Loop Sync**. Vérifie le BPM du sample. La synchronisation agit sur la vitesse de lecture et donc sur la hauteur. |
 | Découper un WAV, l’inverser ou appliquer un fondu sur une région | **SAMPLING**. Les éditions audio créent une version dans `samples/Editions`. **Découper en tranches** répartit la région entre 4, 8 ou 16 WAV dans `samples/Editions/Tranches`. |
 | Construire un instrument multisample | **PLUG-IN / Instance → NOUV. KEYGROUP**. Règle la note d’origine et la plage de chaque zone, puis charge ses WAV. |
-| Charger un effet ou régler ses paramètres | **PERFORM / FX**. Choisis un des quatre inserts du pad. Les deux écrans peuvent montrer deux inserts ou deux pages d’un effet. KICK inclut 100 effets Airwindows dans cette version. |
+| Charger un effet ou régler ses paramètres | **PERFORM / FX**. Choisis un des quatre inserts du pad. Les deux écrans peuvent montrer deux inserts ou deux pages d’un effet. KICK inclut 200 effets Airwindows dans cette version. |
 | Régler le niveau et le panoramique des pistes | **MIXER** pour les pistes du pattern, **Shift + MIXER** pour les pads du Program. Dans Track Mixer, **LEVEL** donne la valeur en pourcentage et **PK** affiche la crête mesurée. |
 | Enregistrer des changements de niveau, de panoramique ou d’effets | Active **AUTO** pendant la lecture et manipule les paramètres de la page Mixer ou FX. Les mouvements sont écrits dans le pattern. |
 

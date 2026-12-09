@@ -67,3 +67,16 @@ Il reste le placement hors grille, le Warp en temps réel, l’affectation direc
 | Q-Links personnalisables | [KnobEdit](../upstream/0700-AAM/Kick/modules/kick_ui/modes/knobedit/kick_KnobEdit.cpp) | Modes Écran et Custom, deux banques de huit cibles mémorisées dans le projet par Program. Master, mixage, paramètres de pad, ADSR et inserts. L’automation prend en charge les niveaux, panoramiques de piste et paramètres FX. |
 
 Le placement hors grille, le Warp en temps réel, la modulation des voix et les bus d’envoi restent à porter.
+
+## 1.4.0 preview
+
+| Fonction | Référence dans KICK | Comportement dans le port Windows |
+| --- | --- | --- |
+| Placement hors grille | [List Edit](../upstream/0700-AAM/Kick/modules/kick_ui/modes/kick_ListEdit.cpp) | Dans Events, DÉCALAGE bascule le quatrième potentiomètre entre durée et décalage. Plage de −50 à +50 % d’un pas. Une avance sur le premier pas est ramenée à la frontière de boucle. |
+| Warp | [Sample Editor Layer](../upstream/0700-AAM/Kick/modules/kick_ui/audio_components/sample_editor/kick_SampleEditorLayer.cpp) | Étirement pendant la lecture par recouvrement de grains stéréo alignés. Le BPM source reste réglable et les changements de tempo suivent la séquence. |
+| Modulation des voix | [Drum Program LFO](../upstream/0700-AAM/Kick/modules/program_edit_ui/sources/drum/kick_DrumProgramLfoModulation.cpp) | LFO par voix avec fréquence, forme et modulation de l’accordage, du filtre, du niveau et du pan. Pages 6 et 7 de Pad Edit. |
+| Sends et returns | [DawRouting](../upstream/0700-AAM/AudIO/AudIO/Daw/DawRouting.cpp) | Quatre envois stéréo post-fader par piste. Chaque retour a son propre effet et son niveau. |
+| Program par piste | [MTTrack](../upstream/0700-AAM/Kick/modules/engine/audio_engine/engine/mt_audio_track.cpp) | Le pattern garde son Program par défaut. Une piste peut choisir un autre Program et un pad source. L’éditeur mélodique du port conserve une voie polyphonique par séquence, routable par la piste source. |
+| Airwindows | [Catalogue original](../upstream/0700-AAM/AudIO/AudIO/airwindows/Airwindopedia.txt) | 200 processeurs, avec les anciens identifiants d’effets préservés. |
+
+KICKLAB 27 mémorise les nouveaux réglages du projet. KICKKIT 7 conserve le Warp et le LFO du kit. Les formats précédents restent lisibles. Le port conserve la sortie stéréo WinMM et la surface Windows. Les réglages de routage se trouvent sur **Shift + Scene**.

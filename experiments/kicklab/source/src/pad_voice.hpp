@@ -4,6 +4,7 @@
 #include <set>
 #include <stdexcept>
 #include "airwindows/audioeffectx.h"
+#include <utility>
 #define __audioeffect__
 namespace awlow {
 #include "airwindows/src/Lowpass/Lowpass.h"
@@ -214,7 +215,8 @@ struct PadEffects : public AudIO::DawInserts {
     }
     int tailBlocks()const {
         int result=32;
-        for(auto type:types)for(const auto& info:lab::insertEffectCatalog())if(type==info.effect)result=std::max(result,info.tailBlocks);
+        for(auto type:types)if(type!=lab::InsertEffect::None)
+            result=std::max(result,lab::insertEffectCatalog()[int(type)-1].tailBlocks);
         return result;
     }
     void render(AudIO::Buffer<float>& buffer){process(buffer);}
@@ -225,12 +227,16 @@ public:
     lab::PadEdit edit;
     double projectTempo=120;
     double velocityGain=1.;
-    void trigger(double transpose=0,double velocity=1.,bool reverse=false,bool extendedPitch=false,bool loop=false){
-        const double tempoRatio=edit.loopSync?projectTempo/std::clamp(edit.sourceBpm,40.,240.):1.;
+    void trigger(double transpose=0,double velocity=1.,bool reverse=false,bool extendedPitch=false,bool loop=false,int delay=0){
+        warping=edit.warp&&(edit.end-edit.start)*maxSamples>=512;
+        const double tempoRatio=edit.loopSync&&!warping?projectTempo/edit.sourceBpm:1.;
         setSlice(edit.start,edit.end,std::pow(2.,(edit.semitones+transpose)/12.)*tempoRatio,edit.fadeMs,extendedPitch);
         setReverse(reverse);velocityGain=std::clamp(velocity,0.,1.);
         setLooping(loop);
         play(true);
+        startDelay=delay;
+        extended={};
+        extended.oldGrain=extended.grain=readIndex;
         envelope=edit.attack<=0?1.:0.;
         envelopeStage=edit.attack<=0?(edit.decay<=0?EnvelopeStage::Sustain:EnvelopeStage::Decay):EnvelopeStage::Attack;
     }
@@ -242,9 +248,12 @@ public:
     void stop()override{AudIO::AudioPlayback::stop();envelope=0;envelopeStage=EnvelopeStage::Idle;}
     bool renderDry(float* const* out){
         for(int c=0;c<2;++c)std::fill_n(out[c],lab::Block,0.f);
-        renderSamples(out,2);
+        if(!isPlaying()&&envelopeStage==EnvelopeStage::Idle)return false;
+        const int firstSample=std::exchange(startDelay,0);
+        if(warping||edit.lfoShape)renderModulated(out,firstSample);
+        else renderSamples(out,2,firstSample);
         const bool envelopeWasRunning=envelopeStage!=EnvelopeStage::Idle;
-        for(int n=0;n<lab::Block;++n){
+        for(int n=firstSample;n<lab::Block;++n){
             advanceEnvelope();
             for(int c=0;c<2;++c)out[c][n]=float(out[c][n]*envelope);
         }
@@ -253,6 +262,94 @@ public:
         return sounded;
     }
 private:
+    struct ExtendedPlayback {
+        double phase=0, grain=0, oldGrain=0;
+        int crossfade=0;
+        std::array<double,2> filter{};
+    } extended;
+    int startDelay=0;
+    bool warping=false;
+
+    void renderModulated(float* const* out,int firstSample){
+        const auto* source=file();
+        if(!isPlaying()||!source||maxSamples<=0)return;
+        const int begin=std::min(maxSamples-1,int(sliceStart*maxSamples));
+        const int end=std::clamp(int(std::ceil(sliceEnd*maxSamples)),begin+1,maxSamples);
+        const bool warp=warping;
+        const bool loop=isLooping();
+        const double direction=mode==FORWARD?1.:-1.;
+        const double tempoRatio=warp?projectTempo/edit.sourceBpm:1.;
+        constexpr int hop=480;
+        auto boundary=[&](double position){
+            if(loop){
+                if(position<begin||position>=end){
+                    const double length=end-begin;
+                    position-=std::floor((position-begin)/length)*length;
+                }
+                return position;
+            }
+            return std::clamp(position,double(begin),double(end-1));
+        };
+        auto read=[&](int channel,double position){
+            position=boundary(position);
+            const auto& data=source->samples[std::min(channel,source->getNumChannels()-1)];
+            const int a=int(position),b=a+1==end?(loop?begin:a):a+1;
+            return data[a]+(data[b]-data[a])*(position-a);
+        };
+        for(int n=firstSample;n<lab::Block;++n){
+            if(readIndex<begin||readIndex>=end){
+                if(!loop){m_playing=false;break;}
+                readIndex=boundary(readIndex);
+            }
+            double lfo=0;
+            const double phase=extended.phase;
+            switch(edit.lfoShape){
+                case 1:lfo=std::sin(6.283185307179586*phase);break;
+                case 2:lfo=1.-4.*std::abs(phase-.5);break;
+                case 3:lfo=phase<.5?1.:-1.;break;
+                case 4:lfo=phase*2.-1.;break;
+            }
+            extended.phase+=edit.lfoRate/lab::Rate;
+            if(extended.phase>=1.)extended.phase-=1.;
+            const double pitch=pitchRatio*(edit.lfoPitch==0?1.:std::exp2(lfo*edit.lfoPitch/12.));
+            const double pan=std::clamp(lfo*edit.lfoPan,-1.,1.);
+            const double level=edit.lfoShape?1.-(1.-lfo)*edit.lfoLevel*.5:1.;
+            const double fade=fadeFrames>0?std::clamp(std::min(readIndex-begin,end-1-readIndex)/
+                std::min(fadeFrames*tempoRatio,(end-begin)*.5),0.,1.):1.;
+            const double mix=extended.crossfade/double(hop);
+            const double filter=edit.lfoShape&&edit.lfoFilter>0?.02+.98*(1.-edit.lfoFilter*(1.-lfo)*.5):1.;
+            for(int channel=0;channel<2;++channel){
+                double sample=warp?read(channel,extended.oldGrain)*(1.-mix)+read(channel,extended.grain)*mix:read(channel,readIndex);
+                auto& history=extended.filter[channel];
+                history+=filter*(sample-history);
+                out[channel][n]=float(history*fade*level*vp.getGain(channel)*(1.-std::max(0.,channel? -pan:pan)));
+            }
+            readIndex+=direction*(warp?tempoRatio:pitch);
+            if(warp){
+                extended.oldGrain+=direction*pitch;
+                extended.grain+=direction*pitch;
+                if(++extended.crossfade==hop){
+                    extended.crossfade=0;
+                    extended.oldGrain=extended.grain;
+                    // Align the grain transition by waveform similarity. Both
+                    // channels share the offset so the stereo image follows it.
+                    double best=-2.;
+                    for(int offset=-96;offset<=96;offset+=4){
+                        double product=0,aEnergy=0,bEnergy=0;
+                        for(int sample=0;sample<64;sample+=4){
+                            const double shift=direction*pitch*sample;
+                            for(int channel=0;channel<2;++channel){
+                                const double a=read(channel,extended.oldGrain+shift),b=read(channel,readIndex+offset+shift);
+                                product+=a*b;aEnergy+=a*a;bEnergy+=b*b;
+                            }
+                        }
+                        const double score=product/std::sqrt(std::max(1e-18,aEnergy*bEnergy))-.0003*std::abs(offset);
+                        if(score>best){best=score;extended.grain=readIndex+offset;}
+                    }
+                }
+            }
+        }
+    }
     enum class EnvelopeStage { Idle,Attack,Decay,Sustain,Release };
     void advanceEnvelope(){
         if(envelopeStage==EnvelopeStage::Attack){
@@ -272,25 +369,26 @@ private:
 class PadPlayback : public SampleVoice {
     struct MelodyVoice : SampleVoice {
         const AudioFile<float>* source=nullptr;
+        std::shared_ptr<const AudioFile<float>> sharedSource;
         uint64_t token=0, age=0;
-        int pitch=0, gate=0, ratchets=0;
+        int pitch=0, gate=0, ratchets=0, startOffset=0;
         double velocity=1., interval=0., untilRatchet=0.;
         bool reverse=false, extendedPitch=false, waiting=false, rendered=false, releasePending=false,region=false;
         void prepare(){AudioPlayback::prepareToPlay(lab::Rate,lab::Block);}
         void start(){
             waiting=false;
             borrowFile(source);
-            trigger(pitch,velocity,reverse,extendedPitch);
+            trigger(pitch,velocity,reverse,extendedPitch,false,std::exchange(startOffset,0));
         }
         void clear(){
-            stop();borrowFile(nullptr);source=nullptr;token=0;
-            gate=ratchets=0;waiting=rendered=releasePending=region=false;
+            stop();borrowFile(nullptr);source=nullptr;sharedSource.reset();token=0;
+            gate=ratchets=startOffset=0;waiting=rendered=releasePending=region=false;
         }
     };
 public:
     std::unique_ptr<PadEffects> effects=std::make_unique<PadEffects>(edit);
-    void trigger(double transpose=0,double velocity=1.,bool reverse=false,bool extendedPitch=false,bool loop=false){
-        SampleVoice::trigger(transpose,velocity,reverse,extendedPitch,loop);
+    void trigger(double transpose=0,double velocity=1.,bool reverse=false,bool extendedPitch=false,bool loop=false,int delay=0){
+        SampleVoice::trigger(transpose,velocity,reverse,extendedPitch,loop,delay);
         tail=effects->tailBlocks();
     }
     void release(){
@@ -303,6 +401,10 @@ public:
     void stop()override{SampleVoice::stop();stopMelody();tail=0;melodyTail=false;}
     void resetMix(){stop();gain=edit.gain;}
     void setTrackMix(double level,double pan){trackLevel=std::clamp(level,0.,1.);trackPan=std::clamp(pan,-1.,1.);}
+    void setSendTargets(const std::array<AudIO::Buffer<float>*,lab::SendBuses>& buffers,const std::array<double,lab::SendBuses>& levels){
+        sendBuffers=buffers;
+        sendLevels=levels;
+    }
     float outputPeak()const{return meterPeak;}
     bool isPlaying()const {
         return SampleVoice::isPlaying()||std::any_of(voices.begin(),voices.end(),[](const auto& voice){return voice.isPlaying();});
@@ -315,17 +417,20 @@ public:
     }
     void triggerMelody(const AudioFile<float>* source,int pitch,double velocity,bool reverse,
                        uint64_t token,const lab::StepEvent& event,double interval,bool extendedPitch,
-                       const lab::AudioRegion* region=nullptr){
+                       const lab::AudioRegion* region=nullptr,int delay=0,
+                       std::shared_ptr<const AudioFile<float>> ownedSource={}){
         auto voice=std::find_if(voices.begin(),voices.end(),[&](const auto& candidate){
             return !region&&!candidate.region&&candidate.source&&!token&&!candidate.token&&candidate.pitch==pitch;
         });
         if(voice==voices.end())voice=std::find_if(voices.begin(),voices.end(),[](const auto& candidate){return !candidate.source;});
         if(voice==voices.end())voice=std::min_element(voices.begin(),voices.end(),[](const auto& a,const auto& b){return a.age<b.age;});
         voice->clear();voice->source=source;voice->token=token;voice->age=++voiceAge;
+        voice->sharedSource=std::move(ownedSource);
         voice->edit=edit;voice->projectTempo=projectTempo;voice->pitch=pitch;
         voice->velocity=velocity;voice->reverse=reverse;voice->extendedPitch=extendedPitch;
         voice->gate=token?0:event.length;voice->ratchets=token?0:event.ratchet-1;
         voice->interval=voice->untilRatchet=interval;
+        voice->startOffset=delay;
         voice->waiting=token&&edit.samplePlay==lab::SamplePlayType::NoteOff;
         if(region){
             voice->region=true;
@@ -365,6 +470,7 @@ protected:
         bool mixedMelody=false;
         for(auto& voice:voices){
             if(!voice.source||voice.waiting||(voice.region&&regionsPaused))continue;
+            voice.projectTempo=projectTempo;
             if(voice.rendered&&voice.ratchets>0){
                 voice.untilRatchet-=lab::Block;
                 while(voice.ratchets>0&&voice.untilRatchet<=0){
@@ -400,6 +506,14 @@ protected:
             out[1][n]=(tail>0||sounded)?float(out[1][n]*gain*velocity*right):0.f;
             meterPeak=std::max(meterPeak,std::max(std::abs(out[0][n]),std::abs(out[1][n])));
         }
+        for(int bus=0;bus<lab::SendBuses;++bus){
+            if(!sendBuffers[bus]||sendLevels[bus]==0||meterPeak==0)continue;
+            const float amount=float(sendLevels[bus]);
+            for(int channel=0;channel<2;++channel){
+                auto* destination=sendBuffers[bus]->getOutputBuffer(channel);
+                for(int n=0;n<lab::Block;++n)destination[n]+=out[channel][n]*amount;
+            }
+        }
     }
 private:
     std::array<MelodyVoice,lab::MelodyPolyphony> voices;
@@ -410,4 +524,6 @@ private:
     int tail=0;
     bool melodyTail=false;
     bool regionsPaused=false;
+    std::array<AudIO::Buffer<float>*,lab::SendBuses> sendBuffers{};
+    std::array<double,lab::SendBuses> sendLevels{};
 };

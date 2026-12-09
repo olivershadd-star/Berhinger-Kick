@@ -161,12 +161,22 @@ std::wstring insertValue(lab::InsertEffect effect,int parameter,double value)con
     if((effect==lab::InsertEffect::Lowpass||effect==lab::InsertEffect::Highpass)&&parameter==1)return decimal(value*200-100,0)+L" %";
     return decimal(value*100,0)+L" %";
 }
-void insertMenu(){
+int chooseInsertEffect(){
     HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,800,L"Aucun effet");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);
     std::vector<std::string> categories;
     for(const auto& info:lab::insertEffectCatalog())if(std::find(categories.begin(),categories.end(),info.category)==categories.end())categories.emplace_back(info.category);
     for(const auto& category:categories){HMENU submenu=CreatePopupMenu();for(const auto& info:lab::insertEffectCatalog())if(category==info.category)AppendMenuW(submenu,MF_STRING,800+int(info.effect),wide(info.name).c_str());AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(submenu),wide(category).c_str());}
-    POINT p;GetCursorPos(&p);int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);DestroyMenu(menu);if(choice>800&&choice<800+int(lab::InsertEffect::Count)){engine.setInsertEffect(selected,selectedInsert,lab::InsertEffect(choice-800));markProjectDirty();arrangeSurfaceInsertPages(selected,selectedInsert,surface.focusedDisplay);}else if(choice==800){engine.setInsertEffect(selected,selectedInsert,lab::InsertEffect::None);markProjectDirty();arrangeSurfaceInsertPages(selected,selectedInsert,surface.focusedDisplay);}
+    POINT p;GetCursorPos(&p);
+    const int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);
+    DestroyMenu(menu);
+    return choice>=800&&choice<800+int(lab::InsertEffect::Count)?choice-800:-1;
+}
+void insertMenu(){
+    const int effect=chooseInsertEffect();
+    if(effect<0)return;
+    engine.setInsertEffect(selected,selectedInsert,lab::InsertEffect(effect));
+    markProjectDirty();
+    arrangeSurfaceInsertPages(selected,selectedInsert,surface.focusedDisplay);
 }
 void editorPointer(int x,int y){
     x-=EditorOffsetX;

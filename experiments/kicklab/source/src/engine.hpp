@@ -14,6 +14,8 @@ constexpr int Pads=16, Groups=8, Programs=16, PadLayers=4, PadColors=18, Steps=1
 constexpr float MasterCeiling=0.89125094f; // -1 dBFS sample-peak ceiling.
 constexpr int Sequences=16, MaxBars=4, MaxSequenceSteps=Steps*MaxBars, MaxSongSteps=32;
 constexpr int AutomationUnset=-1, AutomationResolution=1000, MaxEffectAutomationLanes=32;
+constexpr int TimingOffsetLimit=50; // Percent of the adjacent grid interval.
+constexpr int SendBuses=4;
 enum class ProgramType { Drum=0, Keygroup=1, Clip=2, Midi=3, Audio=4 };
 enum class EmptyPadColorMode { Off=0, Dim=1 };
 enum class PadOffColorMode { Off=0, Dim=1 };
@@ -32,6 +34,8 @@ struct TrackData {
     bool mute=false;
     bool solo=false;
     bool armed=false;
+    std::array<double,SendBuses> sends{};
+    int programOverride=-1; // -1 inherits the sequence Program and pad number.
 };
 // Values 1 and 2 are kept stable for KICKLAB 3 projects written by 0.2.3.
 enum class InsertEffect {
@@ -76,6 +80,10 @@ struct InsertState {
     bool bypass=false;
     std::array<double,InsertParameters> parameters{};
 };
+struct SendReturn {
+    double level=1.;
+    InsertState insert;
+};
 struct InsertEffectInfo {
     InsertEffect effect;
     const char* name;
@@ -99,6 +107,9 @@ struct PadEdit {
     // the project tempo. It remains opt-in for ordinary one-shots.
     bool loopSync=false;
     double sourceBpm=120;
+    bool warp=false;
+    int lfoShape=0; // 0 off, 1 sine, 2 triangle, 3 square, 4 saw.
+    double lfoRate=1, lfoPitch=0, lfoFilter=0, lfoLevel=0, lfoPan=0;
     SamplePlayType samplePlay=SamplePlayType::OneShot;
     LayerPlayType layerPlay=LayerPlayType::Velocity;
     int chokeGroup=-1;
@@ -118,6 +129,7 @@ struct StepEvent {
     int probability=100;
     int ratchet=1;
     int length=1;
+    int timingOffset=0;
 };
 inline constexpr int MelodyPolyphony=8;
 inline constexpr int PadChordVoices=4;
@@ -276,6 +288,7 @@ struct Snapshot {
     std::array<int,Steps> melody{};
     std::array<SequenceData,Sequences> sequences{};
     std::array<ProgramInfo,Programs> programs{};
+    std::array<SendReturn,SendBuses> returns{};
     std::array<SongStep,MaxSongSteps> song{};
     std::array<std::vector<float>,Pads> waveforms{};
     std::array<std::array<PadLayerInfo,PadLayers>,Pads> layers{};
@@ -397,6 +410,11 @@ public:
     void setTrackSolo(int track,bool solo);
     void setTrackArmed(int track,bool armed);
     void setTrackProgram(int track,ProgramType program);
+    bool assignTrackProgram(int track,int program,int sourcePad);
+    void setTrackSend(int track,int bus,double level);
+    void setReturnLevel(int bus,double level);
+    void setReturnEffect(int bus,InsertEffect effect);
+    void setReturnParameter(int bus,int parameter,double value);
     void setTrackAutomationPoint(int track,int absoluteStep,TrackAutomationParameter parameter,double value);
     void clearTrackAutomationPoint(int track,int absoluteStep,TrackAutomationParameter parameter);
     void clearTrackAutomation(int track,TrackAutomationParameter parameter);

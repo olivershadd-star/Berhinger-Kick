@@ -4,6 +4,8 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
+**1.4.0 preview** ajoute les décalages d’Events, le Warp, le LFO des voix, les Programs assignables aux pistes et les retours FX. Le catalogue passe à 200 effets. [Mode d’emploi de KICK 1.4.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.4.0-preview/KICK-1.4.0-Mode-emploi-FR.pdf)
+
 **1.3.0 preview** ajoute la découpe manuelle dans Sampling, la création d’un Drum Program à partir des tranches et deux banques de Q-Links personnalisables. [Mode d’emploi de KICK 1.3.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.3.0-preview/KICK-1.3.0-Mode-emploi-FR.pdf)
 
 **1.2.0 preview** ajoute les régions audio, le Program MIDI externe, les signatures rythmiques et les repères de tempo à la mesure. [Mode d’emploi de KICK 1.2.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.2.0-preview/KICK-1.2.0-Mode-emploi-FR.pdf)
