@@ -1087,7 +1087,7 @@ public:
         tab=0;
         surface.shift=true;
         const auto scene=sideCommandBox(1);
-        smokeClick(scene.x+scene.w/2,scene.y+scene.h/2);
+        click(scene.x+scene.w/2,scene.y+scene.h/2,false);
         surface.shift=false;
         if(surface.displays[0].module!=lab::DisplayModule::Routing||
            surface.displays[1].module!=lab::DisplayModule::Routing){smokeFailed=true;return;}
