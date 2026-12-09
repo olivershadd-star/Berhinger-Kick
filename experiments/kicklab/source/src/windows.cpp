@@ -963,12 +963,17 @@ public:
         case 19:smokeClick(184,153);break;             // Sampling
         case 20:smokeClick(700,300);break;             // move the start marker
         case 21:SendMessageW(window,WM_LBUTTONUP,0,0);break;
-        case 22:smokeClick(300,774);break;             // Keep region
+        case 22:{
+            const auto action=sampleEditorActionBox(0);
+            smokeClick(EditorOffsetX+action.x+action.w/2,action.y+action.h/2);
+            break;
+        }
         case 23:{
             const auto sample=engine.snapshot().paths[selected];
             if(tab!=1||std::filesystem::u8path(sample).parent_path()!=library/L"Editions"||
                !engine.canUndoSampleEdit(selected))smokeFailed=true;
-            smokeClick(1260,774);                      // Undo
+            const auto undo=sampleEditorActionBox(5);
+            smokeClick(EditorOffsetX+undo.x+undo.w/2,undo.y+undo.h/2);
             break;
         }
         case 24:{
