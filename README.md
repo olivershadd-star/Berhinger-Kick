@@ -4,9 +4,9 @@
 
 Portage communautaire indépendant à partir du code source de Behringer KICK (Music Tribe). La version portable propose seize pads, deux écrans contextuels et huit potentiomètres. La souris et le clavier donnent accès à la surface, avec prise en charge de Maschine+, de l’Akai LPD8 et d’un clavier MIDI.
 
-**Windows 10/11 x64 · Version 1.0.0 · Sans installation**
+**Windows 10/11 x64 · Dernière version publiée : [consulter les releases](https://github.com/olivershadd-star/Berhinger-Kick/releases) · Sans installation**
 
-[**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.0.0/KickLab-Windows-x64-1.0.0.zip) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-1.0.0-Mode-emploi-FR.pdf) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.0.0) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
+[**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/releases) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
 ## Sommaire
 
@@ -172,7 +172,7 @@ L’exécutable de la build Release se trouve dans `build/incremental-port/Relea
 
 ## English quick start
 
-KICK is a portable Windows x64 drum sampler and sequencer based on the published Behringer KICK source. It supports mouse, keyboard and MIDI control. [Download KICK for Windows](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.0.0).
+KICK is a portable Windows x64 drum sampler and sequencer based on the published Behringer KICK source. It supports mouse, keyboard and MIDI control. [Download KICK for Windows](https://github.com/olivershadd-star/Berhinger-Kick/releases).
 
 1. Extract the ZIP and open **KickLab.exe**. Keep **demo-kit** beside the executable.
 2. Select **A**, open **SÉQ** and click steps **1, 5, 9 and 13** on the first row. Press **PLAY** to hear the pattern.
