@@ -1019,8 +1019,13 @@ void testSwingAndVariation(const std::filesystem::path& directory){
         const auto snapshot=engine.snapshot();
         const auto& original=snapshot.sequences[0];
         const auto& variation=snapshot.sequences[1];
-        check(std::count(original.drum[2].begin(),original.drum[2].end(),true)==1,"variation changed original notes");
-        check(std::count(variation.drum[2].begin(),variation.drum[2].end(),true)==3,"variation did not add two fills");
+        int originalHits=0,variationHits=0;
+        for(int step=0;step<Steps;++step){
+            originalHits+=original.drum[2][step];
+            variationHits+=variation.drum[2][step];
+        }
+        check(originalHits==1,"variation changed original notes");
+        check(variationHits==3,"variation did not add two fills");
         check(variation.drum[2][0]&&variation.program==original.program,"variation lost source kit or starting hit");
         check(variation.swing==67,"variation lost the source swing");
     }
@@ -1513,6 +1518,107 @@ void testPatternLoopPoints(const std::filesystem::path& directory){
     check(std::filesystem::file_size(arrangement)==44+8ull*Rate*6,"Song ignored the full pattern length");
 }
 
+void testLongPattern(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto source=(directory/"long-pattern-tone.wav").u8string();
+    wav(source,Rate,1,2048);
+    check(engine.load(0,source,error),error.c_str());
+    engine.setTempo(240);
+    engine.setTimeSignature(1); // 2/4
+    engine.setSequenceBars(105);
+    constexpr int last=99*Steps;
+    constexpr int previous=98*Steps;
+    check(engine.insertStepEvent(0,previous,false),"could not edit measure 99");
+    engine.setStepEvent(0,previous,{92,100,1,1,-20},false);
+    engine.setTrackAutomationPoint(0,previous,TrackAutomationParameter::Level,.6);
+    engine.setEffectAutomationPoint(0,0,0,previous,.3);
+    engine.selectMelodyTrack(3);
+    check(engine.insertStepEvent(60,previous+1,true)&&engine.insertStepEvent(64,previous+1,true),
+          "could not edit a polyphonic track above 64 steps");
+    engine.setBarTempo(98,120);
+    check(engine.copyBar(0,98,0,99),"could not copy into measure 100");
+    engine.setViewBar(99);
+    const auto copy=engine.snapshot();
+    const auto& copied=copy.sequences[0];
+    const auto* copyMelody=copied.melodyLane(3);
+    check(copied.bars==100&&copy.pattern[0][0]&&copied.drumEvents[0][last].timingOffset==-20&&
+          copied.drumEvents[0][last].velocity==92&&copied.trackAutomation[0].level[last]==600&&
+          copied.effectAutomation[0].values[last]==300&&copied.barTempos[99]==120&&
+          copyMelody&&copyMelody->melodyEvent(last+1,60)&&copyMelody->melodyEvent(last+1,64),
+          "the copy lost notes, timing, automation or tempo");
+    check(engine.clearBar(0,98),"could not clear the source measure");
+    check(copy.sequences[0].drum[0][previous]&&copy.sequences[0].trackAutomation[0].level[previous]==600,
+          "editing a pattern mutated an earlier snapshot");
+    engine.setSequenceLoop(99,100);
+    engine.setPlaying(true);
+    std::array<float,Block*2> rendered{};
+    engine.render(rendered.data());
+    check(engine.snapshot().playBar==99,"the last measure did not start playing");
+    check(engine.recordHit(1,-1,16,85),"could not record in the last measure");
+    engine.queueSequence(1);
+    for(int frames=Block;frames<Rate+Block;frames+=Block)engine.render(rendered.data());
+    check(engine.snapshot().sequence==1&&engine.snapshot().playing,"long pattern did not chain at its loop boundary");
+    engine.stop();
+    engine.selectSequence(0);
+    engine.setViewBar(99);
+    const auto file=(directory/"hundred-bars.kicklab").u8string();
+    check(engine.save(file,error),error.c_str());
+    {
+        std::ifstream stream(std::filesystem::u8path(file));
+        std::string tag;
+        int version=0;
+        check(bool(stream>>tag>>version)&&tag=="KICKLAB"&&version==30,"long pattern used the old project layout");
+    }
+    engine.resetProject();
+    check(engine.open(file,error),error.c_str());
+    const auto restored=engine.snapshot();
+    const auto& sequence=restored.sequences[0];
+    const auto* restoredMelody=sequence.melodyLane(3);
+    check(restored.viewBar==99&&!sequence.drum[0][previous]&&sequence.drum[0][last]&&
+          sequence.drum[1][last]&&sequence.drumEvents[1][last].velocity==85&&
+          restoredMelody&&restoredMelody->melodyEvent(last+1,64)&&sequence.trackAutomation[0].level[last]==600&&
+          sequence.effectAutomation[0].values[last]==300&&sequence.barTempos[99]==120&&
+          sequence.firstPlaybackBar()==99&&sequence.endPlaybackBar()==100,
+          "the project lost data above measure four");
+
+    const auto loop=directory/"measure-100.wav";
+    check(engine.exportCurrentPatternWav(loop.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(loop)==44+6ull*Rate,"loop WAV omitted the final measure tempo");
+    const auto song=directory/"hundred-bars-song.wav";
+    engine.addSongStep(0,1);
+    check(engine.exportSongWav(song.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(song)==44+6ull*Rate*51,"Song WAV omitted measures beyond four");
+    {
+        std::ifstream stream(song,std::ios::binary);
+        stream.seekg(44+6ull*Rate*50);
+        std::array<char,4096> tail{};
+        stream.read(tail.data(),tail.size());
+        check(bool(stream)&&std::any_of(tail.begin(),tail.end(),[](char value){return value!=0;}),
+              "Song WAV dropped the hit in measure 100");
+    }
+    engine.setSequenceBars(4);
+    check(engine.save(file,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(file,error),error.c_str());
+    engine.setSequenceBars(100);
+    check(engine.snapshot().sequences[0].drum[0][last],
+          "shortening and saving discarded the hidden measure");
+
+    for(int pattern=1;pattern<Sequences;++pattern){
+        engine.selectSequence(pattern);
+        engine.setSequenceBars(100);
+    }
+    const auto full=directory/"sixteen-long-patterns.kicklab";
+    check(engine.save(full.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(full)>4*1024*1024,"fixture did not exceed the old project size cap");
+    check(engine.open(full.u8string(),error),error.c_str());
+    const auto fullState=engine.snapshot();
+    check(std::all_of(fullState.sequences.begin(),fullState.sequences.end(),[](const auto& pattern){
+        return pattern.bars==100;
+    }),"the reopened project lost one of its sixteen long patterns");
+}
+
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -1556,6 +1662,7 @@ int main(int argc,char**argv){try{
     testMetronome(dir);
     testLoopHistory(dir);
     testPatternLoopPoints(dir);
+    testLongPattern(dir);
     testMelodicRecording(dir);
     testPolyphonicMelody(dir);
     testKeygroups(dir);

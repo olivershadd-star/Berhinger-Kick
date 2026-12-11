@@ -4,7 +4,7 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
-**1.6.0 preview** ajoute les enveloppes de voix dans **MOD**, le métronome avec décompte sur **Shift + TAP**, les bornes de boucle sur **Shift + PATTERN** et l’historique des prises du Looper jusqu’à seize mesures. [Mode d’emploi de KICK 1.6.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.6.0-preview/KICK-1.6.0-Mode-emploi-FR.pdf)
+**1.7.0 preview** porte les patterns jusqu’à 100 mesures avec accès direct à une mesure en SÉQ et STEP. [Mode d’emploi de KICK 1.7.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.7.0-preview/KICK-1.7.0-Mode-emploi-FR.pdf)
 
 **1.4.0 preview** ajoute les décalages d’Events, le Warp, le LFO des voix, les Programs assignables aux pistes et les retours FX. Le catalogue passe à 200 effets. [Mode d’emploi de KICK 1.4.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.4.0-preview/KICK-1.4.0-Mode-emploi-FR.pdf)
 
@@ -122,7 +122,7 @@ L'import direct d'un WAV valide remet les réglages du pad à zéro et conserve 
 
 ## Séquences et Song
 
-- Chaque projet contient seize séquences de une à quatre mesures, en doubles croches. L'écran **Sequences** choisit la séquence, la mesure visible et la longueur.
+- Chaque projet contient seize séquences de 1 à 100 mesures. **SÉQ → LONG.** règle la longueur et un clic sur le compteur ouvre une mesure précise. Dans **STEP**, P2 choisit la mesure et P3 la longueur.
 - Chaque séquence conserve ses pistes de batterie et une piste mélodique. **PAD MODE** choisit une piste de sample, **KEYBOARD** travaille les hauteurs et **STEP** affiche les seize pas sur les pads.
 - En **SÉQ**, plusieurs hauteurs peuvent partager la même colonne. En **Step**, choisis la hauteur à éditer avec Select + pad. **List Edit** affiche une ligne par note avec sa vélocité, sa durée, sa probabilité et son ratchet. En lecture **Note On**, la durée règle quand l’enveloppe relâche la note.
 - **REC** arme l'enregistrement. Une fois PLAY actif, chaque pad joué est écrit sur la séquence courante. FOLLOW / Grid alterne entre 1/4, 1/8 et 1/16 ; l'enregistrement rythmique et mélodique utilise exactement la même grille que Step. STOP coupe le transport et désarme REC.
@@ -170,14 +170,14 @@ L'élément **Browser** suit maintenant l'arborescence réelle. Haut/bas ou la r
 
 **FILE → Sauvegarder/Charger un kit de pads** utilise un fichier `.kickkit` indépendant du projet. Il contient seulement les références et réglages des seize pads du Program actif : découpe, volume, pitch, ADSR, Loop Sync, quatre inserts, Pad Mixer Level/Pan/Mute et Color Editor. Il ne contient ni WAV, ni pattern, ni tempo, ni Song. Les WAV placés sous `samples` sont référencés relativement afin que l'ensemble portable puisse être déplacé ; les WAV extérieurs gardent leur chemin absolu. Un kit invalide ou dont un WAV manque est refusé sans modifier le Program déjà chargé. Le dossier `kits/User` reste extérieur à l'exécutable et peut être rempli librement par l'utilisateur.
 
-**FILE → Exporter le pattern actif en WAV** rend exactement une boucle du pattern sélectionné avec son Program, à son tempo et sa longueur de une à quatre mesures. L'export est stéréo PCM 24 bits à 48 kHz et passe par le véritable moteur : pitch, enveloppes, niveaux, panoramiques, mutes/solos, Master et quatre inserts par pad sont inclus. Le transport est arrêté à la fin de l'export.
+**FILE → Exporter le pattern actif en WAV** rend exactement une boucle du pattern sélectionné avec son Program, avec les tempos et bornes de boucle, jusqu’à 100 mesures. L'export est stéréo PCM 24 bits à 48 kHz et passe par le véritable moteur : pitch, enveloppes, niveaux, panoramiques, mutes/solos, Master et quatre inserts par pad sont inclus. Le transport est arrêté à la fin de l'export.
 
 KICK Lab ouvre les projets **KICKLAB 1–20** et les kits **KICKKIT 1–5**. Les réglages de la banque d’accords d’un pattern sont écrits en **KICKLAB 19**. Les Keygroups multisamples utilisent **KICKLAB 18** lorsqu’il n’y a pas de réglage d’accords, et **KICKKIT 5** dans les kits.
 
 ### Sampler, Looper et Song
 
 - **Sampler** dans le menu KICK choisit une entrée audio Windows et enregistre jusqu’à 60 secondes. Après l’arrêt, **Sauver WAV** et **Charger pad** créent un WAV dans `samples/Enregistrements`.
-- **Looper** capture une à quatre mesures du mix au prochain début de mesure. Le premier potentiomètre règle la durée. **Overdub** ajoute une nouvelle prise au fichier en mémoire au même tempo. **Reverse** inverse le WAV à la sauvegarde.
+- **Looper** capture de une à seize mesures du mix au prochain début de mesure. Le premier potentiomètre règle la durée. **Overdub** ajoute une nouvelle prise au fichier en mémoire au même tempo. **Reverse** inverse le WAV à la sauvegarde.
 - Dans l’éditeur, **Découper en tranches** écrit 4, 8 ou 16 régions égales entre les marqueurs sous `samples/Editions/Tranches`. Le WAV assigné au pad reste disponible.
 - **FILE → Exporter l’arrangement Song en WAV…** produit les séquences et répétitions de Song, en stéréo PCM 24 bits à 48 kHz.
 

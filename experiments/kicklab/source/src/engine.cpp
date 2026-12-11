@@ -1135,7 +1135,7 @@ int sequencerNote(const SequenceData& sequence,int pad){
 void Engine::toggle(int p,int step){
     if(p<0||p>=Pads||step<0||step>=Steps)return;std::lock_guard<std::mutex> lock(impl->mutex);auto& state=impl->state;auto& sequence=state.sequences[state.sequence];const int absolute=state.viewBar*Steps+step;
     if(!sequence.activeStep(absolute))return;
-    if(sequence.mode==PerformanceMode::Drum){sequence.drum[p][absolute]=!sequence.drum[p][absolute];if(!sequence.drum[p][absolute])sequence.drumEvents[p][absolute]={};}
+    if(sequence.mode==PerformanceMode::Drum){sequence.drum[p].set(absolute,!sequence.drum[p][absolute]);if(!sequence.drum[p][absolute])sequence.drumEvents[p].set(absolute,{});}
     else {
         const int note=sequencerNote(sequence,p);
         impl->cancelMelodyNote(state.sequence,absolute,sequence.editMelodyTrack,note);
@@ -1146,20 +1146,20 @@ void Engine::toggle(int p,int step){
     }
 }
 void Engine::setStepEvent(int track,int absoluteStep,const StepEvent& requested,bool melodic,int note){
-    if(track<0||track>=Pads||absoluteStep<0||absoluteStep>=MaxSequenceSteps)return;StepEvent event=requested;event.velocity=std::clamp(event.velocity,1,127);event.probability=std::clamp(event.probability,0,100);event.ratchet=std::clamp(event.ratchet,1,8);event.length=std::clamp(event.length,1,16);event.timingOffset=std::clamp(event.timingOffset,-TimingOffsetLimit,TimingOffsetLimit);std::lock_guard<std::mutex> lock(impl->mutex);auto& sequence=impl->state.sequences[impl->state.sequence];if(!melodic){sequence.drumEvents[track][absoluteStep]=event;return;}
+    if(track<0||track>=Pads||absoluteStep<0||absoluteStep>=MaxSequenceSteps)return;StepEvent event=requested;event.velocity=std::clamp(event.velocity,1,127);event.probability=std::clamp(event.probability,0,100);event.ratchet=std::clamp(event.ratchet,1,8);event.length=std::clamp(event.length,1,16);event.timingOffset=std::clamp(event.timingOffset,-TimingOffsetLimit,TimingOffsetLimit);std::lock_guard<std::mutex> lock(impl->mutex);auto& sequence=impl->state.sequences[impl->state.sequence];if(!melodic){sequence.drumEvents[track].set(absoluteStep,event);return;}
     const int pitch=note<0?sequence.editMelody().melody[absoluteStep]:note;
     if(auto* existing=sequence.editMelody().melodyEvent(absoluteStep,pitch)){
         impl->cancelMelodyNote(impl->state.sequence,absoluteStep,sequence.editMelodyTrack,pitch);
         *existing=event;
-    }else if(pitch<0)sequence.editMelody().melodyEvents[absoluteStep]=event;
+    }else if(pitch<0)sequence.editMelody().melodyEvents.set(absoluteStep,event);
 }
 bool Engine::insertStepEvent(int trackOrNote,int absoluteStep,bool melodic){
     if(absoluteStep<0||absoluteStep>=MaxSequenceSteps||trackOrNote<0||trackOrNote>(melodic?127:Pads-1))return false;
     std::lock_guard<std::mutex> lock(impl->mutex);auto& sequence=impl->state.sequences[impl->state.sequence];if(!sequence.activeStep(absoluteStep))return false;
     if(melodic)return !sequence.editMelody().melodyEvent(absoluteStep,trackOrNote)&&sequence.editMelody().putMelodyNote(absoluteStep,trackOrNote,{});
     if(sequence.drum[trackOrNote][absoluteStep])return false;
-    sequence.drum[trackOrNote][absoluteStep]=true;
-    sequence.drumEvents[trackOrNote][absoluteStep]={};
+    sequence.drum[trackOrNote].set(absoluteStep,true);
+    sequence.drumEvents[trackOrNote].set(absoluteStep,{});
     return true;
 }
 bool Engine::moveStepEvent(int sourceTrack,int sourceStep,int destinationTrackOrNote,int destinationStep,bool melodic,int sourceNote){
@@ -1173,7 +1173,7 @@ bool Engine::moveStepEvent(int sourceTrack,int sourceStep,int destinationTrackOr
         if(sequence.editMelody().melodyEvent(destinationStep,destinationTrackOrNote))return false;
         const auto event=*existing;
         if(sourceStep==destinationStep){
-            if(sequence.editMelody().melody[sourceStep]==sourceNote)sequence.editMelody().melody[sourceStep]=destinationTrackOrNote;
+            if(sequence.editMelody().melody[sourceStep]==sourceNote)sequence.editMelody().melody.set(sourceStep,destinationTrackOrNote);
             else for(auto it=sequence.editMelody().harmonyAt(sourceStep);it!=sequence.editMelody().harmony.end()&&it->step==sourceStep;++it){
                 if(it->note==sourceNote){it->note=destinationTrackOrNote;break;}
             }
@@ -1184,7 +1184,7 @@ bool Engine::moveStepEvent(int sourceTrack,int sourceStep,int destinationTrackOr
         impl->cancelMelodyNote(impl->state.sequence,sourceStep,sequence.editMelodyTrack,sourceNote);
         return true;
     }
-    else {if(!sequence.drum[sourceTrack][sourceStep])return false;if((destinationTrackOrNote!=sourceTrack||destinationStep!=sourceStep)&&sequence.drum[destinationTrackOrNote][destinationStep])return false;const auto event=sequence.drumEvents[sourceTrack][sourceStep];sequence.drum[sourceTrack][sourceStep]=false;sequence.drumEvents[sourceTrack][sourceStep]={};sequence.drum[destinationTrackOrNote][destinationStep]=true;sequence.drumEvents[destinationTrackOrNote][destinationStep]=event;}
+    else {if(!sequence.drum[sourceTrack][sourceStep])return false;if((destinationTrackOrNote!=sourceTrack||destinationStep!=sourceStep)&&sequence.drum[destinationTrackOrNote][destinationStep])return false;const auto event=sequence.drumEvents[sourceTrack][sourceStep];sequence.drum[sourceTrack].set(sourceStep,false);sequence.drumEvents[sourceTrack].set(sourceStep,{});sequence.drum[destinationTrackOrNote].set(destinationStep,true);sequence.drumEvents[destinationTrackOrNote].set(destinationStep,event);}
     return true;
 }
 bool Engine::deleteStepEvent(int track,int absoluteStep,bool melodic,int note){
@@ -1194,11 +1194,11 @@ bool Engine::deleteStepEvent(int track,int absoluteStep,bool melodic,int note){
         if(!sequence.editMelody().removeMelodyNote(absoluteStep,note))return false;
         impl->cancelMelodyNote(impl->state.sequence,absoluteStep,sequence.editMelodyTrack,note);
     }
-    else {if(!sequence.drum[track][absoluteStep])return false;sequence.drum[track][absoluteStep]=false;sequence.drumEvents[track][absoluteStep]={};}
+    else {if(!sequence.drum[track][absoluteStep])return false;sequence.drum[track].set(absoluteStep,false);sequence.drumEvents[track].set(absoluteStep,{});}
     return true;
 }
 void Engine::clearPattern(){std::lock_guard<std::mutex> lock(impl->mutex);impl->cancelMelodyEdits(impl->state.sequence);auto& sequence=impl->state.sequences[impl->state.sequence];sequence.drum={};sequence.clear(0,MaxSequenceSteps);for(auto& lane:sequence.trackMelodies)lane.notes.clear(0,MaxSequenceSteps);sequence.audioRegions.clear();sequence.drumEvents={};sequence.trackAutomation={};sequence.effectAutomation={};}
-void Engine::demoPattern(){std::lock_guard<std::mutex> lock(impl->mutex);impl->cancelMelodyEdits(impl->state.sequence);auto& sequence=impl->state.sequences[impl->state.sequence];sequence.drum={};sequence.clear(0,MaxSequenceSteps);for(auto& lane:sequence.trackMelodies)lane.notes.clear(0,MaxSequenceSteps);sequence.audioRegions.clear();sequence.drumEvents={};sequence.trackAutomation={};sequence.effectAutomation={};sequence.bars=1;sequence.loopFirst=sequence.loopEnd=0;impl->state.viewBar=0;for(int s:{0,4,8,12})sequence.drum[0][s]=true;for(int s:{4,12})sequence.drum[1][s]=true;for(int s=0;s<16;s+=2)sequence.drum[2][s]=true;sequence.drum[3][14]=true;sequence.sourcePad=12;sequence.rootNote=48;const int notes[8]={48,48,50,55,53,50,48,55};for(int i=0;i<8;++i)sequence.melody[i*2]=notes[i];}
+void Engine::demoPattern(){std::lock_guard<std::mutex> lock(impl->mutex);impl->cancelMelodyEdits(impl->state.sequence);auto& sequence=impl->state.sequences[impl->state.sequence];sequence.drum={};sequence.clear(0,MaxSequenceSteps);for(auto& lane:sequence.trackMelodies)lane.notes.clear(0,MaxSequenceSteps);sequence.audioRegions.clear();sequence.drumEvents={};sequence.trackAutomation={};sequence.effectAutomation={};sequence.bars=1;sequence.loopFirst=sequence.loopEnd=0;impl->state.viewBar=0;for(int s:{0,4,8,12})sequence.drum[0].set(s,true);for(int s:{4,12})sequence.drum[1].set(s,true);for(int s=0;s<16;s+=2)sequence.drum[2].set(s,true);sequence.drum[3].set(14,true);sequence.sourcePad=12;sequence.rootNote=48;const int notes[8]={48,48,50,55,53,50,48,55};for(int i=0;i<8;++i)sequence.melody.set(i*2,notes[i]);}
 void Engine::selectSequence(int requested){
     requested=std::clamp(requested,0,Sequences-1);std::scoped_lock lock(impl->mutex,impl->audioMutex);auto& s=impl->state;
     impl->finishMelodyRecording(true);impl->stopMidiVoices();impl->recordingSequence=-1;impl->metronome.reset();
@@ -1237,8 +1237,8 @@ bool Engine::createDrumVariation(int source,int destination,int track,int fillsP
         const int fills=std::min(count,std::clamp(fillsPerBar,1,4));
         for(int i=0;i<fills;++i){
             const int step=available[i];
-            variation.drum[track][step]=true;
-            auto& event=variation.drumEvents[track][step];
+            variation.drum[track].set(step,true);
+            auto& event=variation.drumEvents[track].entry(step);
             event=StepEvent{};
             event.velocity=std::uniform_int_distribution<int>(45,85)(random);
             changed=true;
@@ -1305,6 +1305,27 @@ bool Engine::copyBar(int sourceSequence,int sourceBar,int destinationSequence,in
     std::lock_guard<std::mutex> lock(impl->mutex);
     const auto& source=impl->state.sequences[sourceSequence];auto& destination=impl->state.sequences[destinationSequence];
     if(sourceBar>=source.bars)return false;
+    if(sourceSequence==destinationSequence&&sourceBar==destinationBar)return true;
+    const int sourceFirst=sourceBar*Steps,destinationFirst=destinationBar*Steps;
+    auto effects=destination.effectAutomation;
+    for(auto& lane:effects)
+        for(int step=0;step<Steps;++step)lane.values.set(destinationFirst+step,AutomationUnset);
+    for(const auto& sourceLane:source.effectAutomation){
+        if(sourceLane.pad<0)continue;
+        std::array<int,Steps> points{};
+        for(int step=0;step<Steps;++step)points[step]=sourceLane.values[sourceFirst+step];
+        if(std::none_of(points.begin(),points.end(),[](int value){return value!=AutomationUnset;}))continue;
+        auto& lanes=effects;
+        auto target=std::find_if(lanes.begin(),lanes.end(),[&](const auto& lane){
+            return lane.pad==sourceLane.pad&&lane.slot==sourceLane.slot&&lane.parameter==sourceLane.parameter;
+        });
+        if(target==lanes.end()){
+            target=std::find_if(lanes.begin(),lanes.end(),[](const auto& lane){return lane.pad<0||!lane.values.count();});
+            if(target==lanes.end())return false;
+            *target={sourceLane.pad,sourceLane.slot,sourceLane.parameter,{}};
+        }
+        for(int step=0;step<Steps;++step)target->values.set(destinationFirst+step,points[step]);
+    }
     std::vector<AudioRegion> sourceRegions;
     for(auto region:source.audioRegions){
         if(region.step/Steps!=sourceBar)continue;
@@ -1319,7 +1340,6 @@ bool Engine::copyBar(int sourceSequence,int sourceBar,int destinationSequence,in
     regions.insert(regions.end(),sourceRegions.begin(),sourceRegions.end());
     if(destinationBar>=destination.bars)destination.bars=destinationBar+1;
     destination.barTempos[destinationBar]=source.barTempos[sourceBar];
-    const int sourceFirst=sourceBar*Steps,destinationFirst=destinationBar*Steps;
     destination.copyBarFrom(source,sourceFirst,destinationFirst);
     // Copy lanes by track number. Clear the destination bar of lanes absent
     // from the source, without deleting notes in any other measures.
@@ -1330,14 +1350,9 @@ bool Engine::copyBar(int sourceSequence,int sourceBar,int destinationSequence,in
     impl->cancelMelodyEdits(destinationSequence,destinationFirst,destinationFirst+Steps);
     for(int step=0;step<Steps;++step){
         const int from=sourceFirst+step,to=destinationFirst+step;
-        for(int track=0;track<Pads;++track){destination.drum[track][to]=source.drum[track][from];destination.drumEvents[track][to]=source.drumEvents[track][from];destination.trackAutomation[track].level[to]=source.trackAutomation[track].level[from];destination.trackAutomation[track].pan[to]=source.trackAutomation[track].pan[from];}
+        for(int track=0;track<Pads;++track){destination.drum[track].set(to,source.drum[track][from]);destination.drumEvents[track].set(to,source.drumEvents[track][from]);destination.trackAutomation[track].level.set(to,source.trackAutomation[track].level[from]);destination.trackAutomation[track].pan.set(to,source.trackAutomation[track].pan[from]);}
     }
-    for(const auto& sourceLane:source.effectAutomation){
-        if(sourceLane.pad<0)continue;EffectAutomationLane* destinationLane=nullptr;
-        for(auto& lane:destination.effectAutomation)if(lane.pad==sourceLane.pad&&lane.slot==sourceLane.slot&&lane.parameter==sourceLane.parameter){destinationLane=&lane;break;}
-        if(!destinationLane)for(auto& lane:destination.effectAutomation)if(lane.pad<0||std::all_of(lane.values.begin(),lane.values.end(),[](int point){return point==AutomationUnset;})){lane=EffectAutomationLane{};lane.pad=sourceLane.pad;lane.slot=sourceLane.slot;lane.parameter=sourceLane.parameter;destinationLane=&lane;break;}
-        if(!destinationLane)continue;for(int step=0;step<Steps;++step)destinationLane->values[destinationFirst+step]=sourceLane.values[sourceFirst+step];
-    }
+    destination.effectAutomation=std::move(effects);
     return true;
 }
 bool Engine::clearBar(int sequenceIndex,int bar){
@@ -1348,7 +1363,7 @@ bool Engine::clearBar(int sequenceIndex,int bar){
     for(auto& lane:sequence.trackMelodies)lane.notes.clear(first,first+Steps);
     auto& regions=sequence.audioRegions;
     regions.erase(std::remove_if(regions.begin(),regions.end(),[bar](const auto& region){return region.step/Steps==bar;}),regions.end());
-    impl->cancelMelodyEdits(sequenceIndex,first,first+Steps);for(int step=0;step<Steps;++step){const int absolute=first+step;for(int track=0;track<Pads;++track){sequence.drum[track][absolute]=false;sequence.drumEvents[track][absolute]={};sequence.trackAutomation[track].level[absolute]=AutomationUnset;sequence.trackAutomation[track].pan[absolute]=AutomationUnset;}for(auto& lane:sequence.effectAutomation)lane.values[absolute]=AutomationUnset;}
+    impl->cancelMelodyEdits(sequenceIndex,first,first+Steps);for(int step=0;step<Steps;++step){const int absolute=first+step;for(int track=0;track<Pads;++track){sequence.drum[track].set(absolute,false);sequence.drumEvents[track].set(absolute,{});sequence.trackAutomation[track].level.set(absolute,AutomationUnset);sequence.trackAutomation[track].pan.set(absolute,AutomationUnset);}for(auto& lane:sequence.effectAutomation)lane.values.set(absolute,AutomationUnset);}
     return true;
 }
 int Engine::createProgram(const std::string& requestedName,ProgramType type){
@@ -1474,7 +1489,7 @@ bool Engine::deleteProgramPad(int pad){
 }
 int Engine::eraseNotes(int sequenceIndex,int track,int firstStep,int lastStep){
     if(sequenceIndex<0||sequenceIndex>=Sequences||track<0||track>=Pads)return 0;std::lock_guard<std::mutex> lock(impl->mutex);auto& sequence=impl->state.sequences[sequenceIndex];const int total=sequence.bars*Steps;if(total<=0)return 0;firstStep=std::clamp(firstStep,0,total-1);lastStep=std::clamp(lastStep,0,total-1);if(firstStep>lastStep)std::swap(firstStep,lastStep);int erased=0;
-    if(sequence.mode==PerformanceMode::Drum){for(int step=firstStep;step<=lastStep;++step)if(sequence.drum[track][step]){sequence.drum[track][step]=false;sequence.drumEvents[track][step]={};++erased;}}
+    if(sequence.mode==PerformanceMode::Drum){for(int step=firstStep;step<=lastStep;++step)if(sequence.drum[track][step]){sequence.drum[track].set(step,false);sequence.drumEvents[track].set(step,{});++erased;}}
     else{
         const int laneTrack=sequence.editMelodyTrack<0?-1:track;
         if(auto* lane=sequence.melodyLane(laneTrack))erased=lane->clear(firstStep,lastStep+1);
@@ -1633,22 +1648,22 @@ void Engine::setTrackAutomationPoint(int track,int absoluteStep,TrackAutomationP
     std::lock_guard<std::mutex> lock(impl->mutex);auto& sequence=impl->state.sequences[impl->state.sequence];
     if(absoluteStep>=sequence.bars*Steps)return;
     auto& lane=parameter==TrackAutomationParameter::Level?sequence.trackAutomation[track].level:sequence.trackAutomation[track].pan;
-    lane[absoluteStep]=std::clamp(int(std::lround(std::clamp(value,0.,1.)*AutomationResolution)),0,AutomationResolution);
+    lane.set(absoluteStep,std::clamp(int(std::lround(std::clamp(value,0.,1.)*AutomationResolution)),0,AutomationResolution));
 }
 void Engine::clearTrackAutomationPoint(int track,int absoluteStep,TrackAutomationParameter parameter){
     if(track<0||track>=Pads||absoluteStep<0||absoluteStep>=MaxSequenceSteps)return;
     std::lock_guard<std::mutex> lock(impl->mutex);auto& automation=impl->state.sequences[impl->state.sequence].trackAutomation[track];
-    (parameter==TrackAutomationParameter::Level?automation.level:automation.pan)[absoluteStep]=AutomationUnset;
+    (parameter==TrackAutomationParameter::Level?automation.level:automation.pan).set(absoluteStep,AutomationUnset);
 }
 void Engine::clearTrackAutomation(int track,TrackAutomationParameter parameter){
     if(track<0||track>=Pads)return;std::lock_guard<std::mutex> lock(impl->mutex);auto& automation=impl->state.sequences[impl->state.sequence].trackAutomation[track];
-    (parameter==TrackAutomationParameter::Level?automation.level:automation.pan).fill(AutomationUnset);
+    (parameter==TrackAutomationParameter::Level?automation.level:automation.pan).clear();
 }
 static void writeEffectPoint(SequenceData& sequence,int pad,int slot,int parameter,int absoluteStep,double value){
     if(!sequence.activeStep(absoluteStep))return;
     EffectAutomationLane* target=nullptr;for(auto& lane:sequence.effectAutomation)if(lane.pad==pad&&lane.slot==slot&&lane.parameter==parameter){target=&lane;break;}
-    if(!target)for(auto& lane:sequence.effectAutomation)if(lane.pad<0||std::all_of(lane.values.begin(),lane.values.end(),[](int point){return point==AutomationUnset;})){lane=EffectAutomationLane{};lane.pad=pad;lane.slot=slot;lane.parameter=parameter;target=&lane;break;}
-    if(target)target->values[absoluteStep]=std::clamp(int(std::lround(std::clamp(value,0.,1.)*AutomationResolution)),0,AutomationResolution);
+    if(!target)for(auto& lane:sequence.effectAutomation)if(lane.pad<0||!lane.values.count()){lane=EffectAutomationLane{};lane.pad=pad;lane.slot=slot;lane.parameter=parameter;target=&lane;break;}
+    if(target)target->values.set(absoluteStep,std::clamp(int(std::lround(std::clamp(value,0.,1.)*AutomationResolution)),0,AutomationResolution));
 }
 void Engine::setEffectAutomationPoint(int pad,int slot,int parameter,int absoluteStep,double value){
     if(pad<0||pad>=Pads||slot<0||slot>=InsertSlots||parameter<0||parameter>=InsertParameters||!std::isfinite(value))return;
@@ -1659,7 +1674,7 @@ void Engine::setEffectAutomationPoint(int pad,int slot,int parameter,int absolut
 #include "qlink.inc"
 void Engine::clearEffectAutomationPoint(int pad,int slot,int parameter,int absoluteStep){
     if(absoluteStep<0||absoluteStep>=MaxSequenceSteps)return;std::lock_guard<std::mutex> lock(impl->mutex);auto& sequence=impl->state.sequences[impl->state.sequence];
-    for(auto& lane:sequence.effectAutomation)if(lane.pad==pad&&lane.slot==slot&&lane.parameter==parameter){lane.values[absoluteStep]=AutomationUnset;return;}
+    for(auto& lane:sequence.effectAutomation)if(lane.pad==pad&&lane.slot==slot&&lane.parameter==parameter){lane.values.set(absoluteStep,AutomationUnset);return;}
 }
 void Engine::clearEffectAutomation(int pad,int slot,int parameter){
     std::lock_guard<std::mutex> lock(impl->mutex);auto& sequence=impl->state.sequences[impl->state.sequence];
@@ -1682,7 +1697,7 @@ bool Engine::recordHit(int pad,int note,int quantizeDivision,int velocity){
         target=(int(position)/interval+1)*interval;
     }else target=int(std::floor((position+quantum*.5)/quantum))*quantum;
     target=nextGridStep(state.playBar,target,sequence,state.songPlaying);
-    StepEvent event;event.velocity=std::clamp(velocity,1,127);if(note<0){sequence.drum[pad][target]=true;sequence.drumEvents[pad][target]=event;}else{if(!sequence.editMelody().putMelodyNote(target,note,event))return false;impl->cancelMelodyNote(state.sequence,target,sequence.editMelodyTrack,note);}
+    StepEvent event;event.velocity=std::clamp(velocity,1,127);if(note<0){sequence.drum[pad].set(target,true);sequence.drumEvents[pad].set(target,event);}else{if(!sequence.editMelody().putMelodyNote(target,note,event))return false;impl->cancelMelodyNote(state.sequence,target,sequence.editMelodyTrack,note);}
     return true;
 }
 LiveMelodyNote Engine::pressMelody(int pad,int note,int rootNote,int velocity,int quantizeDivision,bool record){
@@ -1911,16 +1926,11 @@ void Engine::render(float* out){
         impl->triggerPad(pad,pitch,impl->pendingVelocity[pad].exchange(127));
         return true;
     };
-    auto automationValue=[&](const std::array<int,MaxSequenceSteps>& lane,int step,double fallback){
+    auto automationValue=[&](const AutomationPoints& lane,int step,double fallback){
         if(step<0)return fallback;
-        const int total=activeSequence.bars*stepsPerBar;
-        const int position=step/Steps*stepsPerBar+std::min(step%Steps,stepsPerBar-1);
-        for(int offset=0;offset<total;++offset){
-            const int previous=(position-offset+total)%total;
-            const int index=previous/stepsPerBar*Steps+previous%stepsPerBar;
-            if(lane[index]!=AutomationUnset)return lane[index]/double(AutomationResolution);
-        }
-        return fallback;
+        const int position=std::min(step/Steps,activeSequence.bars-1)*Steps+std::min(step%Steps,stepsPerBar-1);
+        const int point=lane.held(position,activeSequence.bars*Steps,stepsPerBar);
+        return point==AutomationUnset?fallback:point/double(AutomationResolution);
     };
     const bool anySolo=std::any_of(activeSequence.tracks.begin(),activeSequence.tracks.end(),[](const auto& track){return track.solo;});
     for(int track=0;track<Pads;++track)
@@ -2166,6 +2176,132 @@ bool readKeyZone(std::istream& input,KeyZone& zone){
 void writeKeyZone(std::ostream& output,const KeyZone& zone){
     output<<zone.root<<' '<<zone.low<<' '<<zone.high<<'\n';
 }
+void writeSequenceLanes(std::ostream& f,const SequenceData& sequence,int bars,bool longFormat,bool extended){
+    const int steps=bars*Steps;
+    f<<"DRUM";
+    for(const auto& lane:sequence.drum){
+        // Older files store one 64-bit mask per track. Version 30 stores
+        // one mask per measure and keeps the track-major order.
+        const int maskSteps=longFormat?Steps:LegacyBars*Steps;
+        for(int start=0;start<steps;start+=maskSteps){
+            uint64_t bits=0;
+            for(int step=0;step<maskSteps;++step)
+                if(lane[start+step])bits|=uint64_t{1}<<step;
+            f<<' '<<bits;
+        }
+    }
+    f<<"\nMELO";
+    for(int step=0;step<steps;++step)f<<' '<<sequence.melody[step];
+    f<<"\nEVENTS\n";
+    for(int track=0;track<Pads;++track){
+        f<<"DEVT "<<track;
+        for(int step=0;step<steps;++step)writeStepEvent(f,sequence.drumEvents[track][step],extended);
+        f<<'\n';
+    }
+    f<<"MEVT";
+    for(int step=0;step<steps;++step)writeStepEvent(f,sequence.melodyEvents[step],extended);
+    f<<"\nAUTOMATION\n";
+    for(int track=0;track<Pads;++track){
+        const auto& lane=sequence.trackAutomation[track];
+        f<<"TAUTO "<<track;
+        for(int step=0;step<steps;++step)f<<' '<<lane.level[step]<<' '<<lane.pan[step];
+        f<<'\n';
+    }
+    f<<"FXAUTOMATION "<<MaxEffectAutomationLanes<<'\n';
+    for(int index=0;index<MaxEffectAutomationLanes;++index){
+        const auto& lane=sequence.effectAutomation[index];
+        f<<"FXAUTO "<<index<<' '<<lane.pad<<' '<<lane.slot<<' '<<lane.parameter;
+        for(int step=0;step<steps;++step)f<<' '<<lane.values[step];
+        f<<'\n';
+    }
+}
+
+bool readSequenceLanes(std::istream& f,SequenceData& sequence,int bars,int version,std::string& error){
+    const int steps=bars*Steps;
+    std::string tag;
+    if(!(f>>tag)||tag!="DRUM"){error="Pistes de sequence manquantes.";return false;}
+    const int maskSteps=version>=30?Steps:LegacyBars*Steps;
+    for(auto& lane:sequence.drum){
+        for(int start=0;start<steps;start+=maskSteps){
+            uint64_t bits=0;
+            if(!(f>>bits)||(version>=30&&bits>=(uint64_t{1}<<Steps))){
+                error="Piste de batterie invalide.";
+                return false;
+            }
+            for(int step=0;step<maskSteps;++step)lane.set(start+step,(bits&(uint64_t{1}<<step))!=0);
+        }
+    }
+    if(!(f>>tag)||tag!="MELO"){error="Piste melodique manquante.";return false;}
+    for(int step=0;step<steps;++step){
+        int note=-1;
+        if(!(f>>note)||note< -1||note>127){error="Note melodique invalide.";return false;}
+        sequence.melody.set(step,note);
+    }
+    if(version>=12){
+        if(!(f>>tag)||tag!="EVENTS"){error="Données Events manquantes.";return false;}
+        const auto readEvents=[&](auto& lane){
+            for(int step=0;step<steps;++step){
+                StepEvent event;
+                if(!readStepEvent(f,event,version>=27))return false;
+                lane.set(step,event);
+            }
+            return true;
+        };
+        for(int track=0;track<Pads;++track){
+            int index=-1;
+            if(!(f>>tag>>index)||tag!="DEVT"||index!=track||!readEvents(sequence.drumEvents[track])){
+                error="Events de piste invalides.";
+                return false;
+            }
+        }
+        if(!(f>>tag)||tag!="MEVT"||!readEvents(sequence.melodyEvents)){
+            error="Events mélodiques invalides.";
+            return false;
+        }
+    }
+    const auto readPoint=[&](AutomationPoints& lane,int step){
+        int value=AutomationUnset;
+        if(!(f>>value)||value<AutomationUnset||value>AutomationResolution)return false;
+        lane.set(step,value);
+        return true;
+    };
+    if(version>=15){
+        if(!(f>>tag)||tag!="AUTOMATION"){error="Automation de piste manquante.";return false;}
+        for(int track=0;track<Pads;++track){
+            int index=-1;
+            if(!(f>>tag>>index)||tag!="TAUTO"||index!=track){error="Automation de piste invalide.";return false;}
+            auto& lane=sequence.trackAutomation[track];
+            for(int step=0;step<steps;++step){
+                if(readPoint(lane.level,step)&&readPoint(lane.pan,step))continue;
+                error="Point d'automation invalide.";
+                return false;
+            }
+        }
+    }
+    if(version>=16){
+        int count=0;
+        if(!(f>>tag>>count)||tag!="FXAUTOMATION"||count!=MaxEffectAutomationLanes){
+            error="Automation d'effets manquante.";
+            return false;
+        }
+        for(int index=0;index<count;++index){
+            int parsed=-1;
+            auto& lane=sequence.effectAutomation[index];
+            if(!(f>>tag>>parsed>>lane.pad>>lane.slot>>lane.parameter)||tag!="FXAUTO"||parsed!=index||
+               lane.pad< -1||lane.pad>=Pads||lane.slot<0||lane.slot>=InsertSlots||
+               lane.parameter<0||lane.parameter>=InsertParameters){
+                error="Cible d'automation d'effet invalide.";
+                return false;
+            }
+            for(int step=0;step<steps;++step){
+                if(readPoint(lane.values,step))continue;
+                error="Point d'automation d'effet invalide.";
+                return false;
+            }
+        }
+    }
+    return true;
+}
 }
 
 bool Engine::save(const std::string& path,std::string& error){
@@ -2194,8 +2330,15 @@ bool Engine::save(const std::string& path,std::string& error){
             return insert.effect!=InsertEffect::None;
         });
     });
+    std::array<int,Sequences> storedBars{};
+    bool longFormat=false;
+    for(int index=0;index<Sequences;++index){
+        storedBars[index]=s.sequences[index].storedBars();
+        longFormat=longFormat||storedBars[index]>LegacyBars;
+    }
+    if(!longFormat)storedBars.fill(LegacyBars);
     const bool hasLoopPoints=std::any_of(s.sequences.begin(),s.sequences.end(),[](const auto& sequence){return sequence.loopEnd!=0;});
-    const bool writePerformanceSettings=hasLoopPoints||!s.metronome.isDefault()||std::any_of(edits.begin(),edits.end(),[](const auto& bank){
+    const bool writePerformanceSettings=longFormat||hasLoopPoints||!s.metronome.isDefault()||std::any_of(edits.begin(),edits.end(),[](const auto& bank){
         return std::any_of(bank.begin(),bank.end(),voiceEnvelopeSettings);
     });
     const bool writeTrackExtensions=writePerformanceSettings||writeChains||std::any_of(s.sequences.begin(),s.sequences.end(),[](const auto& sequence){
@@ -2208,9 +2351,12 @@ bool Engine::save(const std::string& path,std::string& error){
         const bool routing=std::any_of(sequence.tracks.begin(),sequence.tracks.end(),[](const auto& track){
             return track.programOverride>=0||std::any_of(track.sends.begin(),track.sends.end(),[](double level){return level!=0.;});
         });
-        return routing||std::any_of(sequence.drumEvents.begin(),sequence.drumEvents.end(),[&](const auto& track){
-            return std::any_of(track.begin(),track.end(),timed);
-        })||std::any_of(sequence.melodyEvents.begin(),sequence.melodyEvents.end(),timed)
+        const auto laneTimed=[&](const auto& lane){
+            for(int step=0;step<lane.size();++step)if(timed(lane[step]))return true;
+            return false;
+        };
+        return routing||std::any_of(sequence.drumEvents.begin(),sequence.drumEvents.end(),laneTimed)
+          ||laneTimed(sequence.melodyEvents)
           ||std::any_of(sequence.harmony.begin(),sequence.harmony.end(),[&](const auto& note){return timed(note.event);});
     })||std::any_of(s.returns.begin(),s.returns.end(),[](const auto& send){
         return send.level!=1.||send.inserts.front().effect!=InsertEffect::None;
@@ -2220,7 +2366,7 @@ bool Engine::save(const std::string& path,std::string& error){
     const bool writeBarTiming=hasBarTiming||writeMidiPrograms;
     const bool writeClipGrids=hasClip||writeBarTiming;
     const bool writeTempos=hasLocalTempo||writeClipGrids;
-    std::ofstream f(std::filesystem::u8path(path));if(!f){error="Impossible d'enregistrer.";return false;}f<<std::setprecision(17)<<"KICKLAB "<<(writePerformanceSettings?29:writeTrackExtensions?28:extended?27:hasQLinks?26:hasAudio?25:hasMidi?24:hasBarTiming?23:hasClip?22:hasLocalTempo?21:hasSwing?20:hasChordSettings?19:keygroupCount?18:hasHarmony?17:16)<<'\n'<<s.tempo<<' '<<s.volume<<' '<<s.group<<' '<<s.selectedTrack<<'\n';
+    std::ofstream f(std::filesystem::u8path(path));if(!f){error="Impossible d'enregistrer.";return false;}f<<std::setprecision(17)<<"KICKLAB "<<(longFormat?30:writePerformanceSettings?29:writeTrackExtensions?28:extended?27:hasQLinks?26:hasAudio?25:hasMidi?24:hasBarTiming?23:hasClip?22:hasLocalTempo?21:hasSwing?20:hasChordSettings?19:keygroupCount?18:hasHarmony?17:16)<<'\n'<<s.tempo<<' '<<s.volume<<' '<<s.group<<' '<<s.selectedTrack<<'\n';
     f<<"PROGRAMS "<<Programs<<'\n';for(int program=0;program<Programs;++program){const auto& info=s.programs[program];f<<"PROGRAM "<<program<<' '<<info.used<<' '<<int(info.type)<<' '<<std::quoted(info.name)<<' '<<int(info.emptyPadColor)<<' '<<int(info.padOffColor)<<' '<<int(info.padOnColor)<<'\n';for(int p=0;p<Pads;++p){const auto& e=edits[program][p];f<<"PAD "<<p<<' '<<int(e.samplePlay)<<' '<<int(e.layerPlay)<<' '<<e.chokeGroup<<' '<<e.color;writePadSettings(f,e);f<<' '<<e.pan<<' '<<e.mute;if(extended)writeExtendedPadSettings(f,e);if(writePerformanceSettings)writeVoiceEnvelopeSettings(f,e);f<<'\n';for(int layer=0;layer<PadLayers;++layer){const auto& item=layers[program][p][layer];f<<"LAYER "<<layer<<' '<<std::quoted(item.path)<<' '<<item.velocityStart<<' '<<item.velocityEnd<<' '<<item.reverse<<'\n';}}}
     if(keygroupCount||hasChordSettings||hasSwing||writeTempos){
         f<<"KEYGROUPS "<<keygroupCount<<'\n';
@@ -2231,7 +2377,19 @@ bool Engine::save(const std::string& path,std::string& error){
         }
     }
     f<<"SEQUENCES "<<Sequences<<' '<<s.sequence<<' '<<s.viewBar<<'\n';
-    for(int index=0;index<Sequences;++index){const auto& sequence=s.sequences[index];f<<"SEQ "<<index<<' '<<std::quoted(sequence.name)<<' '<<sequence.bars<<' '<<int(sequence.mode)<<' '<<sequence.sourcePad<<' '<<sequence.rootNote<<' '<<sequence.program<<'\n'<<"TRACKS "<<Pads<<'\n';for(int track=0;track<Pads;++track){const auto& t=sequence.tracks[track];f<<"TRACK "<<track<<' '<<std::quoted(t.name)<<' '<<int(t.program)<<' '<<t.sourcePad<<' '<<t.level<<' '<<t.pan<<' '<<t.mute<<' '<<t.solo<<' '<<t.armed<<'\n';}f<<"DRUM";for(int p=0;p<Pads;++p){unsigned long long bits=0;for(int step=0;step<MaxSequenceSteps;++step)if(sequence.drum[p][step])bits|=1ull<<step;f<<' '<<bits;}f<<"\nMELO";for(int note:sequence.melody)f<<' '<<note;f<<"\nEVENTS\n";for(int p=0;p<Pads;++p){f<<"DEVT "<<p;for(const auto& event:sequence.drumEvents[p])writeStepEvent(f,event,extended);f<<'\n';}f<<"MEVT";for(const auto& event:sequence.melodyEvents)writeStepEvent(f,event,extended);f<<"\nAUTOMATION\n";for(int track=0;track<Pads;++track){f<<"TAUTO "<<track;for(int step=0;step<MaxSequenceSteps;++step)f<<' '<<sequence.trackAutomation[track].level[step]<<' '<<sequence.trackAutomation[track].pan[step];f<<'\n';}f<<"FXAUTOMATION "<<MaxEffectAutomationLanes<<'\n';for(int lane=0;lane<MaxEffectAutomationLanes;++lane){const auto& automation=sequence.effectAutomation[lane];f<<"FXAUTO "<<lane<<' '<<automation.pad<<' '<<automation.slot<<' '<<automation.parameter;for(int value:automation.values)f<<' '<<value;f<<'\n';}}
+    for(int index=0;index<Sequences;++index){
+        const auto& sequence=s.sequences[index];
+        f<<"SEQ "<<index<<' '<<std::quoted(sequence.name)<<' '<<sequence.bars<<' '<<int(sequence.mode)
+            <<' '<<sequence.sourcePad<<' '<<sequence.rootNote<<' '<<sequence.program;
+        if(longFormat)f<<' '<<storedBars[index];
+        f<<"\nTRACKS "<<Pads<<'\n';
+        for(int track=0;track<Pads;++track){
+            const auto& t=sequence.tracks[track];
+            f<<"TRACK "<<track<<' '<<std::quoted(t.name)<<' '<<int(t.program)<<' '<<t.sourcePad<<' '
+                <<t.level<<' '<<t.pan<<' '<<t.mute<<' '<<t.solo<<' '<<t.armed<<'\n';
+        }
+        writeSequenceLanes(f,sequence,storedBars[index],longFormat,extended);
+    }
     if(hasHarmony||keygroupCount||hasChordSettings||hasSwing||writeTempos){
         f<<"HARMONY\n";
         for(const auto& sequence:s.sequences){
@@ -2266,9 +2424,10 @@ bool Engine::save(const std::string& path,std::string& error){
     }
     if(writeBarTiming){
         f<<"BAR_TIMING "<<Sequences<<'\n';
-        for(const auto& sequence:s.sequences){
+        for(int index=0;index<Sequences;++index){
+            const auto& sequence=s.sequences[index];
             f<<sequence.signature;
-            for(double tempo:sequence.barTempos)f<<' '<<tempo;
+            for(int bar=0;bar<storedBars[index];++bar)f<<' '<<sequence.barTempos[bar];
             f<<'\n';
         }
     }
@@ -2317,11 +2476,12 @@ bool Engine::save(const std::string& path,std::string& error){
     }
     if(writeTrackExtensions){
         f<<"MELODY_TRACKS "<<Sequences<<'\n';
-        for(const auto& sequence:s.sequences){
+        for(int index=0;index<Sequences;++index){
+            const auto& sequence=s.sequences[index];
             f<<sequence.editMelodyTrack<<' '<<sequence.trackMelodies.size()<<'\n';
             for(const auto& lane:sequence.trackMelodies){
                 f<<lane.track<<' '<<lane.notes.harmony.size()<<'\n';
-                for(int step=0;step<MaxSequenceSteps;++step){
+                for(int step=0;step<storedBars[index]*Steps;++step){
                     f<<lane.notes.melody[step];
                     writeStepEvent(f,lane.notes.melodyEvents[step],true);
                     f<<'\n';
@@ -2493,11 +2653,19 @@ bool Engine::exportWav(const std::string& path,std::string& error,bool song){
     return true;
 }
 bool Engine::open(const std::string& path,std::string& error,const std::string& sampleRoot){
-    std::ifstream f(std::filesystem::u8path(path),std::ios::ate);if(!f||f.tellg()>4*1024*1024){error="Projet introuvable ou trop volumineux.";return false;}f.seekg(0);
+    constexpr std::streamoff legacySizeLimit=4*1024*1024;
+    // A project may contain sixteen fully populated 100-bar patterns,
+    // each with up to seventeen polyphonic lanes and 64 automation lanes.
+    constexpr std::streamoff longSizeLimit=192*1024*1024;
+    std::ifstream f(std::filesystem::u8path(path),std::ios::ate);
+    const std::streamoff size=f.tellg();
+    if(size<0||size>longSizeLimit){error="Projet introuvable ou trop volumineux.";return false;}
+    f.seekg(0);
     std::string tag;int version;Snapshot s;
     for(int index=0;index<Programs;++index){s.programs[index].name=index<Groups?"Drum Program "+std::string(1,char('A'+index)):"Program "+std::to_string(index+1);s.programs[index].used=index<Groups;}
     for(int index=0;index<Sequences;++index){s.sequences[index].name="Sequence "+std::to_string(index+1);s.sequences[index].program=index<Groups?index:0;}
-    if(!(f>>tag>>version>>s.tempo>>s.volume)||tag!="KICKLAB"||(version<1||version>29)||!std::isfinite(s.tempo)||!std::isfinite(s.volume)||s.tempo<40||s.tempo>240||s.volume<0||s.volume>1){error="Projet KICKLAB invalide.";return false;}
+    if(!(f>>tag>>version>>s.tempo>>s.volume)||tag!="KICKLAB"||(version<1||version>30)||!std::isfinite(s.tempo)||!std::isfinite(s.volume)||s.tempo<40||s.tempo>240||s.volume<0||s.volume>1){error="Projet KICKLAB invalide.";return false;}
+    if(version<30&&size>legacySizeLimit){error="Ancien projet trop volumineux.";return false;}
     std::array<std::array<std::array<std::string,PadLayers>,Pads>,Programs> bankPaths{};std::array<std::array<PadEdit,Pads>,Programs> bankEdits{};
     std::array<std::array<std::array<int,PadLayers>,Pads>,Programs> velocityStart{},velocityEnd{};std::array<std::array<std::array<bool,PadLayers>,Pads>,Programs> reverse{};
     for(auto& program:velocityStart)for(auto& pad:program)pad.fill(1);for(auto& program:velocityEnd)for(auto& pad:program)pad.fill(127);
@@ -2532,21 +2700,39 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
             s.programs[program].keyZones=true;
         }
     }
-    if(version<5){for(int p=0;p<Pads;++p)for(int step=0;step<Steps;++step)s.sequences[0].drum[p][step]=s.pattern[p][step];}
+    if(version<5){for(int p=0;p<Pads;++p)for(int step=0;step<Steps;++step)s.sequences[0].drum[p].set(step,s.pattern[p][step]);}
     else {
         int count=0,current=0,view=0;if(!(f>>tag>>count>>current>>view)||tag!="SEQUENCES"||count!=Sequences||current<0||current>=Sequences){error="Liste de sequences invalide.";return false;}s.sequence=current;
-        for(int expected=0;expected<Sequences;++expected){int index=0,bars=0,mode=0,source=0,root=0,program=expected<Groups?expected:0;bool read=bool(f>>tag>>index>>std::quoted(s.sequences[expected].name)>>bars>>mode>>source>>root);if(version>=10)read=read&&bool(f>>program);if(!read||tag!="SEQ"||index!=expected||s.sequences[expected].name.size()>128||bars<1||bars>MaxBars||mode<0||mode>int(PerformanceMode::Minor)||source<0||source>=Pads||root<0||root>101||program<0||program>=Programs||!s.programs[program].used){error="Sequence invalide.";return false;}auto& sequence=s.sequences[expected];sequence.bars=bars;sequence.mode=PerformanceMode(mode);sequence.sourcePad=source;sequence.rootNote=root;sequence.program=program;
+        std::array<int,Sequences> storedBars{};
+        for(int expected=0;expected<Sequences;++expected){
+            int index=0,bars=0,mode=0,source=0,root=0,program=expected<Groups?expected:0;
+            auto& sequence=s.sequences[expected];
+            bool read=bool(f>>tag>>index>>std::quoted(sequence.name)>>bars>>mode>>source>>root);
+            if(version>=10)read=read&&bool(f>>program);
+            int storage=LegacyBars;
+            if(version>=30)read=read&&bool(f>>storage);
+            if(!read||tag!="SEQ"||index!=expected||sequence.name.size()>128||bars<1||bars>storage||
+               storage>MaxBars||mode<0||mode>int(PerformanceMode::Minor)||source<0||source>=Pads||
+               root<0||root>101||program<0||program>=Programs||!s.programs[program].used){
+                error="Sequence invalide.";
+                return false;
+            }
+            storedBars[expected]=storage;
+            sequence.bars=bars;
+            sequence.mode=PerformanceMode(mode);
+            sequence.sourcePad=source;
+            sequence.rootNote=root;
+            sequence.program=program;
             if(version>=7){int trackCount=0;if(!(f>>tag>>trackCount)||tag!="TRACKS"||trackCount!=Pads){error="Liste de pistes invalide.";return false;}for(int expectedTrack=0;expectedTrack<Pads;++expectedTrack){int parsedTrack=-1,program=0,sourcePad=0;auto& track=sequence.tracks[expectedTrack];if(!(f>>tag>>parsedTrack>>std::quoted(track.name)>>program>>sourcePad>>track.level>>track.pan>>track.mute>>track.solo>>track.armed)||tag!="TRACK"||parsedTrack!=expectedTrack||track.name.size()>128||program<0||program>int(ProgramType::Keygroup)||sourcePad<0||sourcePad>=Pads||!std::isfinite(track.level)||!std::isfinite(track.pan)||track.level<0||track.level>1||track.pan< -1||track.pan>1){error="Piste invalide.";return false;}track.program=ProgramType(program);track.sourcePad=sourcePad;}}
-            if(!(f>>tag)||tag!="DRUM"){error="Pistes de sequence manquantes.";return false;}for(int p=0;p<Pads;++p){unsigned long long bits=0;if(!(f>>bits)){error="Piste de batterie invalide.";return false;}for(int step=0;step<MaxSequenceSteps;++step)sequence.drum[p][step]=(bits&(1ull<<step))!=0;}
-            if(!(f>>tag)||tag!="MELO"){error="Piste melodique manquante.";return false;}for(int& note:sequence.melody)if(!(f>>note)||note< -1||note>127){error="Note melodique invalide.";return false;}if(version>=12){if(!(f>>tag)||tag!="EVENTS"){error="Données Events manquantes.";return false;}auto readEvent=[&](StepEvent& event){return readStepEvent(f,event,version>=27);};for(int expectedTrack=0;expectedTrack<Pads;++expectedTrack){int parsedTrack=-1;if(!(f>>tag>>parsedTrack)||tag!="DEVT"||parsedTrack!=expectedTrack){error="Events de piste invalides.";return false;}for(auto& event:sequence.drumEvents[expectedTrack])if(!readEvent(event)){error="Paramètres d'Event invalides.";return false;}}if(!(f>>tag)||tag!="MEVT"){error="Events mélodiques manquants.";return false;}for(auto& event:sequence.melodyEvents)if(!readEvent(event)){error="Event mélodique invalide.";return false;}}
-            if(version>=15){if(!(f>>tag)||tag!="AUTOMATION"){error="Automation de piste manquante.";return false;}for(int expectedTrack=0;expectedTrack<Pads;++expectedTrack){int parsedTrack=-1;if(!(f>>tag>>parsedTrack)||tag!="TAUTO"||parsedTrack!=expectedTrack){error="Automation de piste invalide.";return false;}for(int step=0;step<MaxSequenceSteps;++step){auto& automation=sequence.trackAutomation[expectedTrack];if(!(f>>automation.level[step]>>automation.pan[step])||automation.level[step]<AutomationUnset||automation.level[step]>AutomationResolution||automation.pan[step]<AutomationUnset||automation.pan[step]>AutomationResolution){error="Point d'automation invalide.";return false;}}}}
-            if(version>=16){int laneCount=0;if(!(f>>tag>>laneCount)||tag!="FXAUTOMATION"||laneCount!=MaxEffectAutomationLanes){error="Automation d'effets manquante.";return false;}for(int expectedLane=0;expectedLane<MaxEffectAutomationLanes;++expectedLane){int parsed=-1;if(!(f>>tag>>parsed)||tag!="FXAUTO"||parsed!=expectedLane){error="Lane d'automation d'effet invalide.";return false;}auto& lane=sequence.effectAutomation[expectedLane];if(!(f>>lane.pad>>lane.slot>>lane.parameter)||lane.pad< -1||lane.pad>=Pads||lane.slot<0||lane.slot>=InsertSlots||lane.parameter<0||lane.parameter>=InsertParameters){error="Cible d'automation d'effet invalide.";return false;}for(auto& value:lane.values)if(!(f>>value)||value<AutomationUnset||value>AutomationResolution){error="Point d'automation d'effet invalide.";return false;}}}
+            if(!readSequenceLanes(f,sequence,storage,version,error))return false;
         }
         if(version>=17){
             if(!(f>>tag)||tag!="HARMONY"){error="Notes polyphoniques manquantes.";return false;}
-            for(auto& sequence:s.sequences){
+            for(int index=0;index<Sequences;++index){
+                auto& sequence=s.sequences[index];
+                const int steps=storedBars[index]*Steps;
                 int count=0;
-                if(!(f>>count)||count<0||count>MaxSequenceSteps*(MelodyPolyphony-1)){
+                if(!(f>>count)||count<0||count>steps*(MelodyPolyphony-1)){
                     error="Nombre de notes polyphoniques invalide.";
                     return false;
                 }
@@ -2554,7 +2740,7 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
                     int step=0,note=0;
                     StepEvent event;
                     if(!(f>>step>>note)||!readStepEvent(f,event,version>=27)
-                       ||step<0||step>=MaxSequenceSteps||note<0||note>127
+                       ||step<0||step>=steps||note<0||note>127
                        ||sequence.melody[step]<0||sequence.melodyEvent(step,note)
                        ||!sequence.putMelodyNote(step,note,event)){
                         error="Note polyphonique invalide.";
@@ -2606,16 +2792,19 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
         if(version>=23){
             int count=0;
             if(!(f>>tag>>count)||tag!="BAR_TIMING"||count!=Sequences){error="Réglages de mesure manquants.";return false;}
-            for(auto& sequence:s.sequences){
+            for(int index=0;index<Sequences;++index){
+                auto& sequence=s.sequences[index];
                 if(!(f>>sequence.signature)||sequence.signature<0||sequence.signature>=int(TimeSignatures.size())){
                     error="Signature rythmique invalide.";
                     return false;
                 }
-                for(auto& tempo:sequence.barTempos)
+                for(int bar=0;bar<storedBars[index];++bar){
+                    auto& tempo=sequence.barTempos[bar];
                     if(!(f>>tempo)||!std::isfinite(tempo)||(tempo!=0&&(tempo<40||tempo>240))){
                         error="Tempo de mesure invalide.";
                         return false;
                     }
+                }
             }
         }
         if(version>=24){
@@ -2702,7 +2891,9 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
                 error="Pistes mélodiques manquantes.";
                 return false;
             }
-            for(auto& sequence:s.sequences){
+            for(int sequenceIndex=0;sequenceIndex<Sequences;++sequenceIndex){
+                auto& sequence=s.sequences[sequenceIndex];
+                const int steps=storedBars[sequenceIndex]*Steps;
                 int tracks=0;
                 if(!(f>>sequence.editMelodyTrack>>tracks)||sequence.editMelodyTrack< -1||
                    sequence.editMelodyTrack>=Pads||tracks<0||tracks>Pads){
@@ -2712,21 +2903,25 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
                 for(int index=0;index<tracks;++index){
                     int track=0,extraNotes=0;
                     if(!(f>>track>>extraNotes)||track<0||track>=Pads||sequence.melodyLane(track)||
-                       extraNotes<0||extraNotes>MaxSequenceSteps*(MelodyPolyphony-1)){
+                       extraNotes<0||extraNotes>steps*(MelodyPolyphony-1)){
                         error="Piste mélodique invalide.";
                         return false;
                     }
                     auto& lane=sequence.ensureMelodyLane(track);
-                    for(int step=0;step<MaxSequenceSteps;++step)
-                        if(!(f>>lane.melody[step])||lane.melody[step]< -1||lane.melody[step]>127||
-                           !readStepEvent(f,lane.melodyEvents[step],true)){
+                    for(int step=0;step<steps;++step){
+                        int note=-1;
+                        StepEvent event;
+                        if(!(f>>note)||note< -1||note>127||!readStepEvent(f,event,true)){
                             error="Note de piste invalide.";
                             return false;
                         }
+                        lane.melody.set(step,note);
+                        lane.melodyEvents.set(step,event);
+                    }
                     for(int index=0;index<extraNotes;++index){
                         HarmonyNote note;
                         if(!(f>>note.step>>note.note)||!readStepEvent(f,note.event,true)||
-                           note.step<0||note.step>=MaxSequenceSteps||note.note<0||note.note>127||
+                           note.step<0||note.step>=steps||note.note<0||note.note>127||
                            lane.melody[note.step]<0||lane.melodyEvent(note.step,note.note)||
                            !lane.putMelodyNote(note.step,note.note,note.event)){
                             error="Accord de piste invalide.";

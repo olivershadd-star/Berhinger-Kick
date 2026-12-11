@@ -1,3 +1,7 @@
+KICK Lab 1.7.0 preview — Patterns de 100 mesures
+
+La suite AudioEngine couvre la copie à la mesure 100, l’enregistrement d’un pad, les notes polyphoniques, l’automation, le tempo à la mesure, la boucle, le chaînage, la réouverture et l’export Song intégral. Le test de l’interface utilise les Q-Links de STEP, le changement de mesure et l’édition de la dernière mesure dans SÉQ.
+
 KICK Lab 1.6.0 preview — Enveloppes, métronome et boucles
 
 La suite AudioEngine vérifie le maintien de l’enveloppe, la modulation de hauteur et du filtre, le décompte en 2/4, l’absence du clic dans le WAV, les bornes de boucle, l’export Song, l’annulation du Looper et la réouverture des projets et kits. Le test de l’interface parcourt MOD, Shift + PATTERN et le métronome.

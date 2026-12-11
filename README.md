@@ -8,6 +8,8 @@ Portage communautaire indépendant à partir du code source de Behringer KICK (M
 
 [**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.0.0/KickLab-Windows-x64-1.0.0.zip) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-1.0.0-Mode-emploi-FR.pdf) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.0.0) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
+La **1.7.0 preview** porte les patterns de 1 à 100 mesures. **SÉQ → LONG.** règle la longueur et le compteur de mesure ouvre l’accès direct. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.7.0-preview)
+
 La **1.6.0 preview** reprend les enveloppes de voix KICK, ajoute le métronome avec décompte et les bornes de boucle par pattern, et étend le Looper à seize mesures avec annulation et rétablissement des prises. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.6.0-preview)
 
 La **1.5.0 preview** ajoute les pistes mélodiques indépendantes pour jouer plusieurs instruments dans un pattern, ainsi que quatre inserts par retour d’effets. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.5.0-preview)
@@ -93,8 +95,8 @@ Ouvre **Gérer** dans le Browser ou fais un clic droit sur une ligne.
 
 ### Éditer une mesure
 
-- **SÉQ** affiche une mesure de seize pas sur seize lignes. En mode Drum, chaque ligne correspond à un pad. Clique sur une cellule pour ajouter ou retirer un événement. Les boutons **1–4** règlent la longueur et **< BAR >** change la mesure affichée.
-- En **STEP**, clique sur un pas actif de l’écran B. **P5–P8** règlent directement vélocité, probabilité, ratchet et durée. Clic droit ou **Entrée** bascule le pas sélectionné. Les seize pads représentent les pas de la mesure choisie pour la piste active. Fais **SELECT + pad** pour changer de piste et utilise **BAR 1–4** dans les raccourcis à droite des pads pour choisir la mesure à éditer. Tu peux continuer à éditer cette mesure pendant que le transport avance. **FOLLOW** permet de suivre le défilement de la lecture si tu le souhaites.
+- **SÉQ** affiche une mesure de seize pas sur seize lignes. En mode Drum, chaque ligne correspond à un pad. Clique sur une cellule pour ajouter ou retirer un événement. Les boutons **1–4** règlent les longueurs courtes et **LONG.** accepte jusqu’à 100 mesures. Clique sur le compteur pour ouvrir directement une mesure, ou utilise les flèches.
+- En **STEP**, clique sur un pas actif de l’écran B. **P5–P8** règlent vélocité, probabilité, ratchet et durée. Clic droit ou **Entrée** bascule le pas sélectionné. Fais **SELECT + pad** pour changer de piste. **P2** sur A choisit la mesure et **P3** la longueur. Dès cinq mesures, les touches au-dessus de A donnent accès à **BAR −**, **BAR +**, **ALLER À** et **LONGUEUR**. Pour garder la mesure d’édition fixe pendant la lecture, laisse **FOLLOW** désactivé.
 - Pour recopier une mesure, sélectionne-la et appuie sur **COPY BAR**. Choisis la mesure de destination, puis appuie sur **PASTE BAR**. **DUP NEXT** la duplique sur la mesure suivante.
 
 ### Jouer et enregistrer
@@ -117,7 +119,7 @@ Ouvre **Gérer** dans le Browser ou fais un clic droit sur une ligne.
 | Je veux… | J’ouvre… |
 | --- | --- |
 | Enregistrer une entrée audio | **MENU → Sampler**. Choisis l’entrée Windows, appuie sur **REC / STOP**, puis **SAUVER WAV** ou **CHARGER PAD**. |
-| Capturer un passage de KICK | **MENU → Looper**. Choisis une à quatre mesures avec le premier potentiomètre de l’écran. **REC** capture le mix au prochain début de mesure et **OVERDUB** ajoute une prise. |
+| Capturer un passage de KICK | **MENU → Looper**. Choisis de une à seize mesures avec le premier potentiomètre de l’écran. **REC** capture le mix au prochain début de mesure et **OVERDUB** ajoute une prise. |
 | Ajuster le pitch, le volume, l’ADSR, le mode de lecture ou les couches de vélocité | **PITCH / PAD EDIT**. Les quatre couches peuvent recevoir des WAV distincts. |
 | Synchroniser une boucle au tempo du pattern | **PITCH / PAD EDIT → Loop Sync**. Vérifie le BPM du sample. La synchronisation agit sur la vitesse de lecture et donc sur la hauteur. |
 | Découper un WAV, l’inverser ou appliquer un fondu sur une région | **SAMPLING**. Les éditions audio créent une version dans `samples/Editions`. **Découper en tranches** répartit la région entre 4, 8 ou 16 WAV dans `samples/Editions/Tranches`. |
@@ -134,7 +136,7 @@ Sur le **Master**, **MIX** indique le niveau de la somme des pistes avant le vol
 | --- | --- | --- |
 | **Projet `.kicklab`** | **Enregistrer** ou **Enregistrer sous…** | Patterns, Programs, arrangement, tempo, mixage et références aux WAV. |
 | **Kit `.kickkit`** | **Sauvegarder le Program actif comme kit…** | Samples référencés et réglages du Program actif. Utilise **Charger un kit dans le Program actif…** pour le réutiliser. |
-| **Pattern `.wav`** | **Exporter le pattern actif en WAV…** | Un passage complet du pattern actif, de une à quatre mesures, avec son mixage et ses inserts. Stéréo PCM 24 bits à 48 kHz. |
+| **Pattern `.wav`** | **Exporter le pattern actif en WAV…** | Un passage de la boucle du pattern actif avec son mixage et ses inserts, jusqu’à 100 mesures. Stéréo PCM 24 bits à 48 kHz. |
 | **Song `.wav`** | **Exporter l’arrangement Song en WAV…** | Toutes les séquences et répétitions de l’arrangement, au format stéréo PCM 24 bits à 48 kHz. |
 
 Les projets et kits référencent les WAV sur le disque. Garde les fichiers audio accessibles quand tu rouvres un projet. Pour un kit portable, conserve ses WAV dans `samples` et emporte ce dossier avec le kit. Le dossier `kits/User` est prévu pour tes kits personnels.

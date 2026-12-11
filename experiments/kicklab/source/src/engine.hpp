@@ -13,7 +13,7 @@
 namespace lab {
 constexpr int Pads=16, Groups=8, Programs=16, PadLayers=4, PadColors=18, Steps=16, Block=256, Rate=48000, InsertSlots=4, InsertParameters=16;
 constexpr float MasterCeiling=0.89125094f; // -1 dBFS sample-peak ceiling.
-constexpr int Sequences=16, MaxBars=4, MaxSequenceSteps=Steps*MaxBars, MaxSongSteps=32;
+constexpr int Sequences=16, LegacyBars=4, MaxBars=100, MaxSequenceSteps=Steps*MaxBars, MaxSongSteps=32;
 constexpr int AutomationUnset=-1, AutomationResolution=1000, MaxEffectAutomationLanes=32;
 constexpr int TimingOffsetLimit=50; // Percent of the adjacent grid interval.
 constexpr int SendBuses=4;
@@ -146,6 +146,10 @@ struct StepEvent {
     int ratchet=1;
     int length=1;
     int timingOffset=0;
+    bool operator==(const StepEvent& other)const{
+        return velocity==other.velocity&&probability==other.probability&&ratchet==other.ratchet&&
+            length==other.length&&timingOffset==other.timingOffset;
+    }
 };
 inline constexpr int MelodyPolyphony=8;
 inline constexpr int PadChordVoices=4;
@@ -187,21 +191,89 @@ enum class SampleEditAction {
     StereoToMono, StretchToTempo
 };
 enum class SampleSplitMode { Equal, Beat, Threshold };
+
+// Snapshots share the populated part of each lane. Only a writer detaches it.
+// The render path reads existing storage or the lane's default value.
+template<class T, int Default=0> class StepLane {
+public:
+    int size()const{return data?int(data->size()):0;}
+    const T& operator[](int step)const{return step>=0&&step<size()?(*data)[step]:emptyValue;}
+    T& entry(int step){
+        if(!data)data=std::make_shared<std::vector<T>>();
+        else if(!data.unique())data=std::make_shared<std::vector<T>>(*data);
+        if(step>=size())data->resize(step+1,emptyValue);
+        return (*data)[step];
+    }
+    const T& entry(int step)const{return (*this)[step];}
+    void set(int step,T value){
+        if((*this)[step]==value)return;
+        entry(step)=value;
+    }
+    void clear(){data.reset();}
+private:
+    static inline const T emptyValue=[](){
+        if constexpr(Default!=0)return T(Default);
+        else return T{};
+    }();
+    std::shared_ptr<std::vector<T>> data;
+};
+
+class AutomationPoints {
+public:
+    int operator[](int step)const{
+        if(!data)return AutomationUnset;
+        const auto point=lowerBound(*data,step);
+        return point!=data->end()&&point->step==step?point->value:AutomationUnset;
+    }
+    void set(int step,int value){
+        if((*this)[step]==value)return;
+        if(!data)data=std::make_shared<std::vector<Point>>();
+        else if(!data.unique())data=std::make_shared<std::vector<Point>>(*data);
+        auto point=lowerBound(*data,step);
+        if(point!=data->end()&&point->step==step){
+            if(value==AutomationUnset)data->erase(point);
+            else point->value=value;
+        }else data->insert(point,{step,value});
+    }
+    int count()const{return data?int(data->size()):0;}
+    int extent()const{return count()?data->back().step+1:0;}
+    void clear(){data.reset();}
+    int held(int step,int limit,int stepsPerBar)const{
+        if(!count())return AutomationUnset;
+        const auto first=data->cbegin();
+        const auto split=lowerBound(std::as_const(*data),step+1);
+        const auto end=lowerBound(std::as_const(*data),limit);
+        const auto findActive=[&](auto from,auto until){
+            while(until!=from){
+                --until;
+                if(until->step%Steps<stepsPerBar)return until->value;
+            }
+            return AutomationUnset;
+        };
+        const auto previous=findActive(first,split);
+        return previous!=AutomationUnset?previous:findActive(split,end);
+    }
+private:
+    struct Point { int step,value; };
+    template<class Points> static auto lowerBound(Points& points,int step) -> decltype(points.begin()){
+        return std::lower_bound(points.begin(),points.end(),step,
+            [](const Point& point,int target){return point.step<target;});
+    }
+    std::shared_ptr<std::vector<Point>> data;
+};
+
 struct TrackAutomation {
     // -1 means that no point exists at this step. Values use a fixed 0..1000
     // range so projects are deterministic and the audio thread never needs to
     // allocate while reading automation.
-    std::array<int,MaxSequenceSteps> level{};
-    std::array<int,MaxSequenceSteps> pan{};
-    TrackAutomation(){level.fill(AutomationUnset);pan.fill(AutomationUnset);}
+    AutomationPoints level,pan;
 };
 struct EffectAutomationLane {
     // Sparse sequence-local lane.  Thirty-two simultaneous automated FX
     // parameters are enough for a performance while keeping Snapshot small
     // and deterministic (the audio thread never allocates).
     int pad=-1,slot=0,parameter=0;
-    std::array<int,MaxSequenceSteps> values{};
-    EffectAutomationLane(){values.fill(AutomationUnset);}
+    AutomationPoints values;
 };
 enum class PerformanceMode { Drum=0, Chromatic=1, Major=2, Minor=3 };
 struct TimeSignature {
@@ -223,11 +295,10 @@ struct AudioRegion {
     double offset=0, level=1;
 };
 struct MelodyLane {
-    std::array<int,MaxSequenceSteps> melody{};
-    std::array<StepEvent,MaxSequenceSteps> melodyEvents{};
+    StepLane<int,-1> melody;
+    StepLane<StepEvent> melodyEvents;
     // Additional notes in the same step, sorted by step.
     std::vector<HarmonyNote> harmony;
-    MelodyLane(){melody.fill(-1);}
     auto harmonyAt(int step){
         return std::lower_bound(harmony.begin(),harmony.end(),step,
             [](const HarmonyNote& note,int target){return note.step<target;});
@@ -241,8 +312,8 @@ struct MelodyLane {
         for(auto it=harmonyAt(step);it!=harmony.end()&&it->step==step;++it)visit(it->note,it->event);
     }
     template<class Lane> static auto findMelodyEvent(Lane& sequence,int step,int note)
-        -> decltype(&sequence.melodyEvents[step]){
-        if(sequence.melody[step]>=0&&(note<0||sequence.melody[step]==note))return &sequence.melodyEvents[step];
+        -> decltype(&sequence.melodyEvents.entry(step)){
+        if(sequence.melody[step]>=0&&(note<0||sequence.melody[step]==note))return &sequence.melodyEvents.entry(step);
         for(auto it=sequence.harmonyAt(step);it!=sequence.harmony.end()&&it->step==step;++it)
             if(it->note==note)return &it->event;
         return nullptr;
@@ -251,7 +322,7 @@ struct MelodyLane {
     const StepEvent* melodyEvent(int step,int note)const{return findMelodyEvent(*this,step,note);}
     bool putMelodyNote(int step,int note,StepEvent event){
         if(auto* existing=melodyEvent(step,note)){*existing=event;return true;}
-        if(melody[step]<0){melody[step]=note;melodyEvents[step]=event;return true;}
+        if(melody[step]<0){melody.set(step,note);melodyEvents.set(step,event);return true;}
         const auto next=harmonyAt(step+1);
         if(next-harmonyAt(step)>=MelodyPolyphony-1)return false;
         harmony.insert(next,{step,note,event});
@@ -261,8 +332,8 @@ struct MelodyLane {
         auto it=harmonyAt(step);
         if(melody[step]>=0&&(note<0||melody[step]==note)){
             if(it!=harmony.end()&&it->step==step){
-                melody[step]=it->note;melodyEvents[step]=it->event;harmony.erase(it);
-            }else{melody[step]=-1;melodyEvents[step]={};}
+                melody.set(step,it->note);melodyEvents.set(step,it->event);harmony.erase(it);
+            }else{melody.set(step,-1);melodyEvents.set(step,{});}
             return true;
         }
         for(;it!=harmony.end()&&it->step==step;++it){
@@ -276,8 +347,8 @@ struct MelodyLane {
         harmony.erase(firstNote,lastNote);
         for(int step=first;step<end;++step){
             if(melody[step]>=0)++count;
-            melody[step]=-1;
-            melodyEvents[step]={};
+            melody.set(step,-1);
+            melodyEvents.set(step,{});
         }
         return count;
     }
@@ -289,8 +360,10 @@ struct MelodyLane {
         const auto endNotes=harmonyAt(destination+Steps);
         const auto insertion=harmony.erase(startNotes,endNotes);
         harmony.insert(insertion,extra.begin(),extra.end());
-        std::copy_n(source.melody.begin()+first,Steps,melody.begin()+destination);
-        std::copy_n(source.melodyEvents.begin()+first,Steps,melodyEvents.begin()+destination);
+        for(int step=0;step<Steps;++step){
+            melody.set(destination+step,source.melody[first+step]);
+            melodyEvents.set(destination+step,source.melodyEvents[first+step]);
+        }
     }
 };
 struct TrackMelodyLane {
@@ -312,8 +385,8 @@ struct SequenceData : MelodyLane {
     int sourcePad=12;
     int rootNote=48;
     ChordSettings chords;
-    std::array<std::array<bool,MaxSequenceSteps>,Pads> drum{};
-    std::array<std::array<StepEvent,MaxSequenceSteps>,Pads> drumEvents{};
+    std::array<StepLane<uint8_t>,Pads> drum{};
+    std::array<StepLane<StepEvent>,Pads> drumEvents{};
     // A project made before KICKLAB 28 keeps the base MelodyLane. Additional
     // lanes only allocate storage when a track is explicitly edited.
     int editMelodyTrack=-1;
@@ -349,6 +422,23 @@ struct SequenceData : MelodyLane {
     }
     MelodyLane& editMelody(){return ensureMelodyLane(editMelodyTrack);}
     int melodySourceTrack()const{return editMelodyTrack<0?sourcePad:editMelodyTrack;}
+    int storedBars()const{
+        int extent=std::max({bars*Steps,melody.size(),melodyEvents.size()});
+        for(int track=0;track<Pads;++track)
+            extent=std::max({extent,drum[track].size(),drumEvents[track].size(),
+                trackAutomation[track].level.extent(),trackAutomation[track].pan.extent()});
+        for(const auto& lane:effectAutomation)extent=std::max(extent,lane.values.extent());
+        for(const auto& lane:trackMelodies)
+            extent=std::max({extent,lane.notes.melody.size(),lane.notes.melodyEvents.size()});
+        for(const auto& region:audioRegions)
+            extent=std::max({extent,region.step+1,region.length});
+        for(int bar=MaxBars-1;bar>=0;--bar){
+            if(barTempos[bar]==0)continue;
+            extent=std::max(extent,(bar+1)*Steps);
+            break;
+        }
+        return (extent+Steps-1)/Steps;
+    }
 };
 struct SongStep {
     int sequence=0;

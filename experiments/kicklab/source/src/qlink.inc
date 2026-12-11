@@ -87,7 +87,7 @@ bool Engine::setCustomQLink(int index,double value,bool relative,int automationS
         if(sequence.activeStep(step)){
             auto& lane=sequence.trackAutomation[pad];
             auto& points=parameter==QLinkParameter::TrackLevel?lane.level:lane.pan;
-            points[step]=int(std::lround(normalized*AutomationResolution));
+            points.set(step,int(std::lround(normalized*AutomationResolution)));
         }
         impl->clearPadMeters(pad);
     }else if(parameter==QLinkParameter::Master){

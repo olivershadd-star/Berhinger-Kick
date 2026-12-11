@@ -100,3 +100,9 @@ Les projets **KICKLAB 28** mémorisent la piste mélodique en édition, les note
 | Looper | [Constantes KICK](../upstream/0700-AAM/Kick/modules/common/source/kick_Constants.h) | Jusqu’à seize mesures par prise, historique des quatre dernières opérations dans la limite de la mémoire, annulation et rétablissement via Shift. Un overdub annulé conserve la prise précédente. |
 
 **KICKLAB 29** et **KICKKIT 8** mémorisent les nouveaux réglages. Les anciens formats restent lisibles. Le port Windows conserve la limite de quatre mesures par pattern. La compatibilité avec les projets natifs `.kickPrj` et les séquences de 100 mesures reste à porter.
+
+## 1.7.0 preview
+
+Le port reprend la limite de 100 mesures déclarée par [KICK BAR::MAX](../upstream/0700-AAM/Kick/modules/common/source/kick_Constants.h). SÉQ et STEP éditent une mesure à la fois, avec saut direct et lecture indépendante. Les pistes rythmiques, mélodiques et d’automation, les tempos, le bouclage, la copie et le rendu WAV suivent cette longueur.
+
+Le format **KICKLAB 30** stocke le nombre de mesures nécessaires pour chaque pattern. Réduire temporairement sa longueur conserve les données des mesures masquées. Les anciens projets restent lisibles, et les projets dont les données tiennent sur quatre mesures conservent les formats des versions précédentes. L’import des projets matériels `.kickPrj` reste à porter.

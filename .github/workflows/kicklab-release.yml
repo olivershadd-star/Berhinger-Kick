@@ -75,6 +75,10 @@ jobs:
           body: |
             Windows x64 portable build tested by GitHub Actions.
 
+            Version 1.7.0 preview supports up to 100 measures per pattern,
+            direct measure navigation in SEQ and STEP, and keeps older project
+            formats readable.
+
             Version 1.6.0 preview adds pad amplitude, pitch and resonant filter
             envelopes, a recording count-in and metronome, pattern loop points,
             and Looper undo and redo with up to 16 measures per take.
