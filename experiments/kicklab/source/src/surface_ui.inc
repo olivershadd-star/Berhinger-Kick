@@ -1057,6 +1057,7 @@ void showSurfaceEnvelopes(){
 static constexpr std::array<double lab::EnvelopeSettings::*,4> EnvelopePageControls{
     &lab::EnvelopeSettings::attack,&lab::EnvelopeSettings::hold,&lab::EnvelopeSettings::decay,&lab::EnvelopeSettings::sustain
 };
+static constexpr int ProgramEditPages=11;
 static constexpr std::array<int,4> ClipLaunchDivisions{0,1,4,16};
 double surfaceProgramRatio(const lab::PadEdit& edit,int page,int knob,const lab::ProgramInfo& program)const{
     if(page==0){if(knob==0)return edit.gain/2.;if(knob==1)return (edit.semitones+24.)/48.;if(knob==2)return edit.start;if(knob==3)return edit.end;}
@@ -1561,7 +1562,7 @@ void moveSurfaceMenu(int dx,int dy){
     if(module==lab::DisplayModule::ColorEditor){if(dx)turnSurfaceQLink(0,0,dx);if(dy)turnSurfaceQLink(1,1,dy);return;}
     if(module==lab::DisplayModule::EditOperations){if(surface.focusedDisplay==0){if(dx)turnSurfaceQLink(0,editPadRole,dx);if(dy)setEditOperationRatio(0,2,dy>0?1.:0.);}else {if(dx)turnSurfaceQLink(1,2,dx);if(dy)turnSurfaceQLink(1,1,dy);}return;}
     if(module==lab::DisplayModule::MidiControl&&dx){auto& binding=surface.displays[surface.focusedDisplay];binding.page=std::clamp(binding.page+(dx>0?1:-1),0,midiControlPages()-1);return;}
-    if(module==lab::DisplayModule::Sample&&dx){auto& binding=surface.displays[surface.focusedDisplay];binding.page=std::clamp(binding.page+(dx>0?1:-1),0,10);return;}
+    if(module==lab::DisplayModule::Sample&&dx){auto& binding=surface.displays[surface.focusedDisplay];binding.page=std::clamp(binding.page+(dx>0?1:-1),0,ProgramEditPages-1);return;}
     if(module==lab::DisplayModule::Tempo){if(dx)turnSurfaceQLink(surface.focusedDisplay,0,dx);if(dy)turnSurfaceQLink(surface.focusedDisplay,1,-dy);return;}
     if(module==lab::DisplayModule::Inserts){auto& binding=surface.displays[surface.focusedDisplay];if(dy){const int slot=(binding.slot+(dy>0?1:-1)+lab::InsertSlots)%lab::InsertSlots;const int pad=binding.pad;selectedInsert=slot;arrangeSurfaceInsertPages(pad,slot,surface.focusedDisplay);status=L"FX — slot "+number(slot+1)+L" sélectionné.";}if(dx){auto& current=surface.displays[surface.focusedDisplay];auto snapshot=engine.snapshot();const auto effect=snapshot.edits[current.pad].inserts[current.slot].effect;const int pages=std::max(1,(lab::insertParameterCount(effect)+3)/4);current.page=std::clamp(current.page+(dx>0?1:-1),0,pages-1);}return;}
     if(module!=lab::DisplayModule::Menu)return;
@@ -1836,7 +1837,7 @@ bool surfaceClick(int x,int y,bool right){
         }
         if(binding.module==lab::DisplayModule::Sample){
             if(surfacePagePreviousBox(display).contains(x,y)){binding.page=std::max(0,binding.page-1);return true;}
-            if(surfacePageNextBox(display).contains(x,y)){binding.page=std::min(4,binding.page+1);return true;}
+            if(surfacePageNextBox(display).contains(x,y)){binding.page=std::min(ProgramEditPages-1,binding.page+1);return true;}
             if(surfaceProgramAuditionBox(display).contains(x,y)){
                 if(right&&binding.page==4)loadSurfaceLayer(binding.pad,std::clamp(binding.slot,0,lab::PadLayers-1));
                 else engine.trigger(binding.pad);
@@ -2574,7 +2575,7 @@ void paintSurfaceDisplay(HDC dc,int display,const lab::Snapshot& snapshot){
     if(binding.module==lab::DisplayModule::Sample){
         const int pad=std::clamp(binding.pad,0,lab::Pads-1);const auto& edit=snapshot.edits[pad];
         text(dc,{box.x+14,box.y+9,300,24},L"ÉCRAN "+std::wstring(display?L"B":L"A")+L"  ·  PROGRAM EDIT  ·  PAD "+padName(pad),12,focused?accent:muted,FW_SEMIBOLD);
-        text(dc,{box.x+318,box.y+9,48,24},number(binding.page+1)+L"/11",9,muted,FW_NORMAL,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);button(dc,surfacePagePreviousBox(display),L"<");button(dc,surfacePageNextBox(display),L">");fill(dc,{box.x+14,box.y+39,box.w-28,1},RGB(34,48,57));
+        text(dc,{box.x+318,box.y+9,48,24},number(binding.page+1)+L"/"+number(ProgramEditPages),9,muted,FW_NORMAL,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);button(dc,surfacePagePreviousBox(display),L"<");button(dc,surfacePageNextBox(display),L">");fill(dc,{box.x+14,box.y+39,box.w-28,1},RGB(34,48,57));
         const int layerIndex=std::clamp(binding.slot,0,lab::PadLayers-1);const auto& layer=snapshot.layers[pad][layerIndex];button(dc,surfaceProgramAuditionBox(display),binding.page==4?L"Écouter · clic droit charge L"+number(layerIndex+1)+L" · "+wide(layer.name):L"Écouter  ·  "+wide(snapshot.names[pad]));
         const auto& program=snapshot.programs[snapshot.program];
         for(int knob=0;knob<4;++knob){const int y=box.y+94+knob*45;fill(dc,{box.x+14,y,box.w-28,38},knob%2?RGB(18,31,35):RGB(17,28,33));text(dc,{box.x+24,y,42,38},L"P"+number(display*4+knob+1),10,accent,FW_SEMIBOLD);const auto name=binding.page==2&&knob==2&&program.type==lab::ProgramType::Clip?L"Quantification lancement":surfaceProgramParameterName(binding.page,knob);text(dc,{box.x+68,y,220,38},name,11,ink);text(dc,{box.x+300,y,126,38},surfaceProgramParameterValue(edit,binding.page,knob,program,binding.page==4?&layer:nullptr,layerIndex),10,accent,FW_SEMIBOLD,DT_RIGHT|DT_VCENTER|DT_SINGLELINE);}

@@ -1151,6 +1151,13 @@ public:
         click(mod.x+mod.w/2,mod.y+mod.h/2,false);
         if(surface.displays[0].module!=Module::Sample||surface.displays[0].page!=7)smokeFailed=true;
         setSurfaceQLink(0,0,.4);
+        const auto next=surfacePageNextBox(0);
+        for(int page=8;page<ProgramEditPages;++page){
+            click(next.x+next.w/2,next.y+next.h/2,false);
+            if(surface.displays[0].page!=page)smokeFailed=true;
+        }
+        dispatch({lab::SurfaceAction::CenterLeft});
+        if(surface.displays[0].page!=9)smokeFailed=true;
         auto state=std::make_unique<lab::Snapshot>();
         engine.snapshotInto(*state);
         const auto& sequence=state->sequences[state->sequence];
