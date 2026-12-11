@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 #include <utility>
+#include <iosfwd>
 
 namespace lab {
 constexpr int Pads=16, Groups=8, Programs=16, PadLayers=4, PadColors=18, Steps=16, Block=256, Rate=48000, InsertSlots=4, InsertParameters=16;
@@ -170,6 +171,10 @@ struct LiveMelodyNote {
     uint64_t id=0;
     int pad=-1,sequence=-1,step=-1;
     explicit operator bool()const{return id!=0;}
+};
+struct HostedNote {
+    int pad=-1;
+    LiveMelodyNote melody;
 };
 enum class TrackAutomationParameter { Level=0, Pan=1 };
 enum class LoopCaptureState { Empty, Armed, Recording, Ready };
@@ -469,6 +474,7 @@ struct Snapshot {
     std::array<double,Pads> durations{}, progress{};
     std::array<float,Pads> trackPeaks{};
     double tempo=120,volume=.65;
+    double hostTempo=0; // Transient override, never written to a KICK Lab project.
     bool playing=false,songPlaying=false,noteRepeat=false,arpeggiator=false;
     int repeatDivision=16;
     int step=-1,playBar=0,viewBar=0,sequence=0,queuedSequence=-1,group=0,queuedGroup=-1;
@@ -481,8 +487,9 @@ struct Snapshot {
     double playbackTempo(int index)const {
         return sequences[index].localTempo>0?sequences[index].localTempo:tempo;
     }
-    double playbackTempo()const { return playbackTempo(sequence); }
+    double playbackTempo()const { return hostTempo>0?hostTempo:playbackTempo(sequence); }
     double tempoAtBar(int index,int bar)const {
+        if(hostTempo>0)return hostTempo;
         for(int i=bar;i>=0;--i)if(sequences[index].barTempos[i]>0)return sequences[index].barTempos[i];
         return playbackTempo(index);
     }
@@ -611,6 +618,9 @@ public:
     void clearSong();
     void playSong();
     void setPlaying(bool); void stop();
+    void followHost(double bpm,bool playing,double quarterNotes,bool discontinuity);
+    HostedNote pressHostedNote(int pitch,int velocity);
+    void releaseHostedNote(HostedNote note);
     void setMetronome(MetronomeSettings settings);
     void setRecordArmed(bool armed);
     void setTempo(double); void setVolume(double);
@@ -630,6 +640,7 @@ public:
     // Exactly Block stereo frames; UI waveform copies do not hold render locks.
     void render(float* interleaved);
     bool save(const std::string&,std::string& error);
+    bool save(std::ostream&,std::string& error);
     // Saves or replaces only the sixteen pads of the active Drum Program.
     // Patterns, Song and global project state are not part of a kit. Paths
     // inside sampleRoot are stored relatively.
@@ -647,6 +658,7 @@ public:
     std::string saveLoopCapture(const std::string& folder,bool reverse,std::string& error);
     bool exportSongWav(const std::string&,std::string& error);
     bool open(const std::string&,std::string& error,const std::string& sampleRoot={});
+    bool open(std::istream&,std::string& error,const std::string& sampleRoot={});
     bool importKickProject(const std::string&,std::string& error,std::vector<std::string>& warnings,
                            const std::string& sampleRoot={});
 private:

@@ -4,7 +4,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Threads REQUIRED)
 add_library(kicklab_engine STATIC
-    src/engine.cpp src/sample_library.cpp src/kick_project_import.cpp vendor/tinyxml2/tinyxml2.cpp
+    src/engine.cpp src/sample_library.cpp src/kick_project_import.cpp src/host_audio.cpp vendor/tinyxml2/tinyxml2.cpp
     src/airwindows_bank_1.cpp src/airwindows_bank_2.cpp src/airwindows_bank_3.cpp
     src/airwindows_bank_4.cpp src/airwindows_bank_5.cpp src/airwindows_bank_6.cpp
     src/airwindows_bank_7.cpp)
@@ -53,3 +53,11 @@ endif()
 enable_testing()
 add_test(NAME AudioEngine COMMAND KickLab-Test "${CMAKE_CURRENT_BINARY_DIR}/test-output"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../upstream/0700-AAM/Kick")
+
+option(KICK_BUILD_VST3 "Build the KICK Lab Windows VST3 instrument" OFF)
+if(KICK_BUILD_VST3)
+    if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+        message(FATAL_ERROR "KICK Lab VST3 currently targets Windows x64.")
+    endif()
+    include(cmake/KickLabVST3.cmake)
+endif()

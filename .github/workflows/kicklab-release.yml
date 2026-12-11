@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version to build and publish
+        description: Version to publish (for VST3, use vst3-1.9.0)
         required: true
         default: 1.0.0
       preview:
@@ -17,6 +17,7 @@ permissions:
 
 jobs:
   windows-release:
+    if: ${{ !startsWith(inputs.version, 'vst3-') }}
     runs-on: windows-latest
     defaults:
       run:
@@ -348,3 +349,87 @@ jobs:
           files: |
             ${{ steps.package.outputs.zip }}
             docs/KICK-${{ inputs.version }}-Mode-emploi-FR.pdf
+
+  windows-vst3:
+    if: ${{ startsWith(inputs.version, 'vst3-') }}
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: experiments/kicklab
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure VST3 x64
+        id: configure
+        shell: pwsh
+        env:
+          KICK_RELEASE_VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:KICK_RELEASE_VERSION -notmatch '^vst3-(\d+\.\d+\.\d+)$') { throw 'Expected vst3-X.Y.Z' }
+          $version = $Matches[1]
+          "version=$version" >> $env:GITHUB_OUTPUT
+          cmake -S ../.. -B build -A x64 -DKICK_BUILD_VST3=ON "-DKICK_VST3_VERSION=$version"
+
+      - name: Build VST3 and tests
+        run: cmake --build build --config Release --parallel 2 --target KickLabVST3 KickLab-VST3-Host-Test KickLab-Test KickLab
+
+      - name: Validate VST3 and audio engine
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Smoke-test Windows interface
+        shell: pwsh
+        run: |
+          $app = 'build/incremental-port/Release/KickLab.exe'
+          $process = Start-Process $app -ArgumentList '--smoke-test' -PassThru -Wait
+          $trace = 'build/incremental-port/Release/smoke-trace.txt'
+          if (Test-Path $trace) { Get-Content $trace }
+          if ($process.ExitCode -ne 0 -or !(Test-Path $trace) -or (Get-Content $trace -Tail 1) -ne 'Passed') {
+            throw 'KickLab did not complete the UI test.'
+          }
+
+      - name: Assemble and verify VST3 ZIP
+        id: package
+        shell: pwsh
+        env:
+          KICK_VST3_VERSION: ${{ steps.configure.outputs.version }}
+        run: |
+          $version = $env:KICK_VST3_VERSION
+          $folder = "dist/KickLab-VST3-Windows-x64-$version-preview"
+          $bundles = @(Get-ChildItem -LiteralPath 'build' -Recurse -Directory -Filter 'KICK Lab.vst3')
+          if ($bundles.Count -ne 1) { throw "Expected one VST3 bundle, found $($bundles.Count)" }
+          $bundle = $bundles[0].FullName
+          if (!(Test-Path -LiteralPath "$bundle/Contents/x86_64-win/KICK Lab.vst3" -PathType Leaf)) {
+            throw 'Missing x64 plug-in binary.'
+          }
+          if (@(Get-ChildItem -LiteralPath "$bundle/Contents/Resources/demo-kit" -Filter '*.wav').Count -ne 16) {
+            throw 'Incomplete demo kit.'
+          }
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          Copy-Item -Recurse -LiteralPath $bundle -Destination "$folder/"
+          Copy-Item LIRE-MOI-VST3.txt,NOTICES.txt "$folder/"
+          Copy-Item "../../docs/KICK-$version-VST3-Mode-emploi-FR.pdf" "$folder/"
+          Copy-Item source/LICENSE "$folder/LICENSE"
+          Copy-Item source/vendor/tinyxml2/LICENSE.txt "$folder/TinyXML-2-LICENSE.txt"
+          Compress-Archive -Path $folder -DestinationPath "$folder.zip" -Force
+          "tag=v$version-vst3-preview" >> $env:GITHUB_OUTPUT
+          "zip=experiments/kicklab/$folder.zip" >> $env:GITHUB_OUTPUT
+
+      - name: Publish VST3 preview
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.package.outputs.tag }}
+          name: KICK Lab ${{ steps.configure.outputs.version }} — VST3 Windows x64
+          prerelease: true
+          target_commitish: ${{ github.sha }}
+          body: |
+            Instrument VST3 Windows x64 avec la surface de KICK Lab, le kit
+            de démo, les pads jouables en MIDI, le séquenceur et les FX.
+            La station de travail reçoit la sortie stéréo et fournit le
+            MIDI et le transport. Le niveau Master est automatisable.
+
+            Extrais l'archive et copie le dossier KICK Lab.vst3 dans ton
+            dossier VST3. Le guide français explique l'installation dans
+            Ableton Live et la restauration des projets et des samples.
+          files: |
+            ${{ steps.package.outputs.zip }}
+            docs/KICK-${{ steps.configure.outputs.version }}-VST3-Mode-emploi-FR.pdf

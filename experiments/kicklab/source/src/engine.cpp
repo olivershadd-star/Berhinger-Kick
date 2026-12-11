@@ -1787,6 +1787,113 @@ void Engine::setPlaying(bool playing){
     }
     state.playing=playing;
 }
+void Engine::followHost(double bpm,bool playing,double quarterNotes,bool discontinuity){
+    if(!std::isfinite(bpm)||!std::isfinite(quarterNotes))return;
+    std::scoped_lock lock(impl->mutex,impl->audioMutex);
+    auto& state=impl->state;
+    if(bpm<=0){state.hostTempo=0;return;}
+    const double previousTempo=state.hostTempo;
+    state.hostTempo=std::clamp(bpm,1.,999.);
+    if(!playing){
+        if(state.playing){
+            impl->finishMelodyRecording(true);
+            impl->stopMidiVoices();
+            for(auto* player:impl->players){
+                if(player->isLoopPlaying())player->release();
+                player->stopRegions();
+            }
+            for(auto* player:impl->routedPlayers){
+                if(player->isLoopPlaying())player->release();
+                player->stopRegions();
+            }
+            impl->ratchetRemaining.fill(0);
+            impl->gateRemaining.fill(0);
+        }
+        state.playing=false;
+        state.songPlaying=false;
+        impl->recordingSequence=-1;
+        impl->metronome.reset();
+        return;
+    }
+    if(!state.playing||discontinuity||state.songPlaying){
+        impl->finishMelodyRecording(true);
+        impl->stopMidiVoices();
+        if(discontinuity){
+            for(auto* player:impl->players){player->stop();player->stopMelody();player->stopRegions();}
+            for(int track=0;track<Pads;++track)impl->resetRoutedVoice(track);
+        }
+        impl->metronome.reset();
+        const auto& sequence=state.sequences[state.sequence];
+        const auto meter=sequence.meter();
+        const int steps=meter.stepsPerBar();
+        const double quarters=meter.quarterNotes();
+        const int first=sequence.firstPlaybackBar();
+        const int bars=sequence.endPlaybackBar()-first;
+        const double cycle=bars*quarters;
+        const double phase=std::fmod(std::fmod(quarterNotes,cycle)+cycle,cycle);
+        const int bar=std::min(bars-1,int(phase/quarters))+first;
+        const double framesPerQuarter=Rate*60./state.hostTempo;
+        double remaining=(phase-(bar-first)*quarters)*framesPerQuarter;
+        int step=0;
+        for(;step<steps-1;++step){
+            const double duration=sequenceStepSamples(state.hostTempo,sequence,bar*Steps+step);
+            if(remaining<duration-.5)break;
+            remaining-=duration;
+        }
+        state.playBar=bar;
+        state.step=step;
+        if(remaining<=.5){
+            state.step=-1;
+            impl->nextStep=bar*Steps+step;
+            impl->untilStep=0;
+        }else{
+            impl->nextStep=nextGridStep(bar,step+1,sequence,false);
+            impl->untilStep=std::max(0.,sequenceStepSamples(state.hostTempo,sequence,bar*Steps+step)-remaining);
+        }
+        impl->stepDuration=sequenceStepSamples(state.hostTempo,sequence,bar*Steps+step);
+        state.songPlaying=false;
+        state.songPosition=-1;
+        state.playing=true;
+        impl->recordingSequence=-1;
+        impl->timedCount=0;
+        impl->earlyStep=-1;
+        impl->ratchetRemaining.fill(0);
+        impl->gateRemaining.fill(0);
+    }else if(previousTempo>0&&previousTempo!=state.hostTempo){
+        const double scale=previousTempo/state.hostTempo;
+        impl->untilStep*=scale;
+        impl->stepDuration*=scale;
+        for(int i=0;i<impl->timedCount;++i){
+            impl->timedEvents[i].remaining*=scale;
+            impl->timedEvents[i].interval*=scale;
+        }
+    }
+}
+
+HostedNote Engine::pressHostedNote(int pitch,int velocity){
+    if(pitch<0||pitch>127||velocity<=0)return {};
+    velocity=std::clamp(velocity,1,127);
+    std::scoped_lock lock(impl->mutex,impl->audioMutex);
+    const auto& state=impl->state;
+    const auto& sequence=state.sequences[state.sequence];
+    const auto& program=state.programs[state.program];
+    if(program.type!=ProgramType::Midi&&!program.keyZones&&sequence.mode==PerformanceMode::Drum){
+        const int pad=pitch-36;
+        if(pad<0||pad>=Pads)return {};
+        impl->queuePadPress(pad,0,velocity);
+        return {pad,{}};
+    }
+    const auto token=++impl->nextMelodyId;
+    StepEvent event;
+    event.velocity=velocity;
+    const int track=sequence.melodySourceTrack();
+    const int pad=impl->triggerTrack(track,pitch,event,0.,0,token,sequence.rootNote);
+    return {-1,{token,pad}};
+}
+void Engine::releaseHostedNote(HostedNote note){
+    if(note.melody)releaseMelody(note.melody);
+    else if(note.pad>=0)release(note.pad);
+}
 void Engine::setMetronome(MetronomeSettings settings){
     if(settings.mode<MetronomeMode::Off||settings.mode>MetronomeMode::Both||
        (settings.division!=0&&settings.division!=2&&settings.division!=4&&settings.division!=8&&settings.division!=16)||
@@ -1839,7 +1946,7 @@ void Engine::snapshotInto(Snapshot& result){
     // velocity/cycle trigger. Keep state and layer metadata under one coherent
     // lock scope so the UI never observes half of two different Programs.
     {std::scoped_lock lock(impl->mutex,impl->metadataMutex);const auto& state=impl->state;result.active=state.active;result.edits=state.edits;result.progress=state.progress;result.sequences=state.sequences;result.programs=state.programs;result.returns=state.returns;result.metronome=state.metronome;result.countInBeats=impl->metronome.beatsRemaining();result.song=state.song;
-     result.tempo=state.tempo;result.volume=state.volume;result.playing=state.playing;result.songPlaying=state.songPlaying;result.noteRepeat=state.noteRepeat;result.arpeggiator=state.arpeggiator;result.repeatDivision=state.repeatDivision;result.step=state.step;result.playBar=state.playBar;result.viewBar=state.viewBar;result.sequence=state.sequence;result.queuedSequence=state.queuedSequence;result.group=state.group;result.queuedGroup=state.queuedGroup;result.program=state.program;result.queuedProgram=state.queuedProgram;result.selectedTrack=state.selectedTrack;result.songLength=state.songLength;result.songPosition=state.songPosition;result.songRepeat=state.songRepeat;result.mixPeak=state.mixPeak;result.peak=state.peak;result.preLimiterPeak=state.preLimiterPeak;result.limiterReductionDb=state.limiterReductionDb;result.trackPeaks=state.trackPeaks;
+     result.tempo=state.tempo;result.hostTempo=state.hostTempo;result.volume=state.volume;result.playing=state.playing;result.songPlaying=state.songPlaying;result.noteRepeat=state.noteRepeat;result.arpeggiator=state.arpeggiator;result.repeatDivision=state.repeatDivision;result.step=state.step;result.playBar=state.playBar;result.viewBar=state.viewBar;result.sequence=state.sequence;result.queuedSequence=state.queuedSequence;result.group=state.group;result.queuedGroup=state.queuedGroup;result.program=state.program;result.queuedProgram=state.queuedProgram;result.selectedTrack=state.selectedTrack;result.songLength=state.songLength;result.songPosition=state.songPosition;result.songRepeat=state.songRepeat;result.mixPeak=state.mixPeak;result.peak=state.peak;result.preLimiterPeak=state.preLimiterPeak;result.limiterReductionDb=state.limiterReductionDb;result.trackPeaks=state.trackPeaks;
      const auto& program=state.programs[state.program];
      const bool clipQueue=state.playing&&program.type==ProgramType::Clip&&program.clipLaunchDivision;
      for(int pad=0;pad<Pads;++pad)result.queuedClips[pad]=clipQueue&&impl->pendingPitch[pad].load()!=1000;
@@ -1857,7 +1964,7 @@ bool Engine::refreshRuntimeSnapshot(Snapshot& result){
     result.sequences[state.sequence].localTempo=state.sequences[state.sequence].localTempo;
     result.sequences[state.sequence].signature=state.sequences[state.sequence].signature;
     result.sequences[state.sequence].barTempos=state.sequences[state.sequence].barTempos;
-    result.tempo=state.tempo;result.volume=state.volume;result.playing=state.playing;result.songPlaying=state.songPlaying;result.noteRepeat=state.noteRepeat;result.arpeggiator=state.arpeggiator;result.repeatDivision=state.repeatDivision;
+    result.tempo=state.tempo;result.hostTempo=state.hostTempo;result.volume=state.volume;result.playing=state.playing;result.songPlaying=state.songPlaying;result.noteRepeat=state.noteRepeat;result.arpeggiator=state.arpeggiator;result.repeatDivision=state.repeatDivision;
     result.step=state.step;result.playBar=state.playBar;result.queuedSequence=state.queuedSequence;result.queuedGroup=state.queuedGroup;result.queuedProgram=state.queuedProgram;result.selectedTrack=state.selectedTrack;
     result.songPosition=state.songPosition;result.songRepeat=state.songRepeat;result.mixPeak=state.mixPeak;result.peak=state.peak;result.preLimiterPeak=state.preLimiterPeak;result.limiterReductionDb=state.limiterReductionDb;
     result.countInBeats=impl->metronome.beatsRemaining();
@@ -2308,6 +2415,11 @@ bool readSequenceLanes(std::istream& f,SequenceData& sequence,int bars,int versi
 }
 
 bool Engine::save(const std::string& path,std::string& error){
+    std::ofstream file(std::filesystem::u8path(path));
+    if(!file){error="Impossible d’enregistrer.";return false;}
+    return save(file,error);
+}
+bool Engine::save(std::ostream& f,std::string& error){
     auto s=snapshot();std::array<std::array<std::array<PadLayerInfo,PadLayers>,Pads>,Programs> layers;std::array<std::array<PadEdit,Pads>,Programs> edits;
     std::array<std::array<KeyZone,Pads>,Programs> zones{};
     {std::scoped_lock lock(impl->mutex,impl->metadataMutex);for(int program=0;program<Programs;++program)for(int pad=0;pad<Pads;++pad){const auto& bank=impl->banks[program][pad];edits[program][pad]=bank.edit;zones[program][pad]=bank.zone;for(int layer=0;layer<PadLayers;++layer){const auto& source=bank.layers[layer];layers[program][pad][layer]={source.name,source.path,source.duration,source.velocityStart,source.velocityEnd,source.reverse,source.loaded};}}}
@@ -2369,7 +2481,7 @@ bool Engine::save(const std::string& path,std::string& error){
     const bool writeBarTiming=hasBarTiming||writeMidiPrograms;
     const bool writeClipGrids=hasClip||writeBarTiming;
     const bool writeTempos=hasLocalTempo||writeClipGrids;
-    std::ofstream f(std::filesystem::u8path(path));if(!f){error="Impossible d'enregistrer.";return false;}f<<std::setprecision(17)<<"KICKLAB "<<(longFormat?30:writePerformanceSettings?29:writeTrackExtensions?28:extended?27:hasQLinks?26:hasAudio?25:hasMidi?24:hasBarTiming?23:hasClip?22:hasLocalTempo?21:hasSwing?20:hasChordSettings?19:keygroupCount?18:hasHarmony?17:16)<<'\n'<<s.tempo<<' '<<s.volume<<' '<<s.group<<' '<<s.selectedTrack<<'\n';
+    f<<std::setprecision(17)<<"KICKLAB "<<(longFormat?30:writePerformanceSettings?29:writeTrackExtensions?28:extended?27:hasQLinks?26:hasAudio?25:hasMidi?24:hasBarTiming?23:hasClip?22:hasLocalTempo?21:hasSwing?20:hasChordSettings?19:keygroupCount?18:hasHarmony?17:16)<<'\n'<<s.tempo<<' '<<s.volume<<' '<<s.group<<' '<<s.selectedTrack<<'\n';
     f<<"PROGRAMS "<<Programs<<'\n';for(int program=0;program<Programs;++program){const auto& info=s.programs[program];f<<"PROGRAM "<<program<<' '<<info.used<<' '<<int(info.type)<<' '<<std::quoted(info.name)<<' '<<int(info.emptyPadColor)<<' '<<int(info.padOffColor)<<' '<<int(info.padOnColor)<<'\n';for(int p=0;p<Pads;++p){const auto& e=edits[program][p];f<<"PAD "<<p<<' '<<int(e.samplePlay)<<' '<<int(e.layerPlay)<<' '<<e.chokeGroup<<' '<<e.color;writePadSettings(f,e);f<<' '<<e.pan<<' '<<e.mute;if(extended)writeExtendedPadSettings(f,e);if(writePerformanceSettings)writeVoiceEnvelopeSettings(f,e);f<<'\n';for(int layer=0;layer<PadLayers;++layer){const auto& item=layers[program][p][layer];f<<"LAYER "<<layer<<' '<<std::quoted(item.path)<<' '<<item.velocityStart<<' '<<item.velocityEnd<<' '<<item.reverse<<'\n';}}}
     if(keygroupCount||hasChordSettings||hasSwing||writeTempos){
         f<<"KEYGROUPS "<<keygroupCount<<'\n';
@@ -2656,11 +2768,15 @@ bool Engine::exportWav(const std::string& path,std::string& error,bool song){
     return true;
 }
 bool Engine::open(const std::string& path,std::string& error,const std::string& sampleRoot){
+    std::ifstream file(std::filesystem::u8path(path),std::ios::binary);
+    return open(file,error,sampleRoot);
+}
+bool Engine::open(std::istream& f,std::string& error,const std::string& sampleRoot){
     constexpr std::streamoff legacySizeLimit=4*1024*1024;
     // A project may contain sixteen fully populated 100-bar patterns,
     // each with up to seventeen polyphonic lanes and 64 automation lanes.
     constexpr std::streamoff longSizeLimit=192*1024*1024;
-    std::ifstream f(std::filesystem::u8path(path),std::ios::ate);
+    f.seekg(0,std::ios::end);
     const std::streamoff size=f.tellg();
     if(size<0||size>longSizeLimit){error="Projet introuvable ou trop volumineux.";return false;}
     f.seekg(0);

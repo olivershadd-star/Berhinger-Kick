@@ -8,6 +8,8 @@ Portage communautaire indépendant à partir du code source de Behringer KICK (M
 
 [**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.0.0/KickLab-Windows-x64-1.0.0.zip) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-1.0.0-Mode-emploi-FR.pdf) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.0.0) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
+La **1.9.0 preview** propose KICK Lab en **instrument VST3 Windows x64**. Place le dossier `KICK Lab.vst3` dans le dossier VST3 d’Ableton Live et charge-le sur une piste MIDI. Le plug-in reprend la surface de KICK, le séquenceur et les effets. Le host fournit le MIDI et peut piloter le transport. [Télécharger le VST3 et son guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.9.0-vst3-preview)
+
 La **1.8.0 preview** ajoute l’import des projets Music Tribe **.kickPrj** depuis **FILE**. Le résultat s’enregistre dans un fichier **.kicklab** distinct. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.8.0-preview)
 
 La **1.7.0 preview** porte les patterns de 1 à 100 mesures. **SÉQ → LONG.** règle la longueur et le compteur de mesure ouvre l’accès direct. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.7.0-preview)

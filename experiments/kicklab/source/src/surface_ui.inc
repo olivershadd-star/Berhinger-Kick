@@ -726,6 +726,7 @@ std::wstring inputDeviceName()const{
 }
 
 void runSamplerAction(int action){
+    if(host){status=L"Le VST3 instrument reçoit le MIDI. Charge un WAV ou utilise le Looper pour capturer le mix.";return;}
     if(action==0){
         if(waveInput.recording()){status=L"Arrête la prise avant de changer d'entrée.";return;}
         HMENU menu=CreatePopupMenu();
@@ -1872,7 +1873,7 @@ bool surfaceClick(int x,int y,bool right){
             auto snapshot=engine.snapshot();
             if(surfaceSongActionBox(display,0).contains(x,y)){engine.addSongStep(songChoice,songRepeats);markProjectDirty();snapshot=engine.snapshot();songSelected=std::max(0,snapshot.songLength-1);status=L"Song : séquence "+number(songChoice+1)+L" ajoutée ×"+number(songRepeats)+L".";return true;}
             if(surfaceSongActionBox(display,1).contains(x,y)){engine.deleteSongStep(songSelected);markProjectDirty();snapshot=engine.snapshot();songSelected=std::clamp(songSelected,0,std::max(0,snapshot.songLength-1));return true;}
-            if(surfaceSongActionBox(display,2).contains(x,y)){if(snapshot.songPlaying||snapshot.playing)engine.stop();else engine.playSong();return true;}
+            if(surfaceSongActionBox(display,2).contains(x,y)){if(!allowTransport())return true;if(snapshot.songPlaying||snapshot.playing)engine.stop();else engine.playSong();return true;}
             if(surfaceSongActionBox(display,3).contains(x,y)){engine.clearSong();markProjectDirty();songSelected=0;return true;}
             const int first=std::clamp(songSelected-1,0,std::max(0,snapshot.songLength-4));for(int row=0;row<4;++row)if(surfaceSongRowBox(display,row).contains(x,y)){const int index=first+row;if(index<snapshot.songLength){songSelected=index;songChoice=snapshot.song[index].sequence;songRepeats=snapshot.song[index].repeats;}return true;}
             return true;

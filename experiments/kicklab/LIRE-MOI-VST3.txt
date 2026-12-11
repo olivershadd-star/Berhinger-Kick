@@ -1,0 +1,40 @@
+KICK Lab 1.9.0 preview
+Instrument VST3 Windows x64 · ANKS Labs
+
+Installation dans Ableton Live
+
+1. Extrais le ZIP. Copie le dossier entier « KICK Lab.vst3 » dans
+   C:\Program Files\Common Files\VST3
+2. Dans Live, ouvre Préférences → Plug-ins, active le dossier système
+   VST3 et relance l’analyse. Si tu utilises un dossier VST3 personnalisé,
+   place le même dossier « KICK Lab.vst3 » dans ce dossier.
+3. Dans le navigateur de Live, charge KICK Lab sur une piste MIDI.
+   Le kit de démo est prêt à être joué dès la première ouverture.
+
+Jouer et synchroniser
+
+• En PAD MODE, les notes MIDI 36 à 51 jouent les pads 1 à 16.
+  Dans Live, la première note est C1. En KEYBOARD, un Program
+  mélodique joue les hauteurs reçues sur la piste sélectionnée.
+• SETTINGS → Suivre le transport hôte est activé au départ. Démarre
+  et arrête Live pour piloter le pattern actif de KICK. Décoche cette
+  option pour piloter le transport et l’arrangement depuis KICK.
+• Sélectionne ton clavier ou Maschine+ Virtual comme entrée MIDI dans
+  Live. Le VST3 reçoit les notes envoyées par la piste qui le contient.
+• Le paramètre Master est disponible dans l’automation de Live.
+
+Projets et samples
+
+L’état de KICK est enregistré dans le Set Live. Les WAV sont référencés
+à leur emplacement sur disque. Garde ces dossiers accessibles lorsque tu
+rouvres le Set ou le déplaces. Tu peux aussi ouvrir un projet .kicklab
+ou importer un .kickPrj depuis FILE.
+
+Pour la banque personnelle, utilise %LOCALAPPDATA%\KICKLab\samples
+ou navigue vers ton dossier extérieur depuis BROWSER. Le ZIP contient
+le kit de démo. Le Looper peut enregistrer le mix de KICK. Dans cette
+version instrument, Sampling travaille sur les fichiers chargés.
+
+Le guide PDF inclus détaille la configuration VST3 et les commandes
+de la surface. Le dossier du code source contient le build Windows
+avec l’option CMake KICK_BUILD_VST3=ON.

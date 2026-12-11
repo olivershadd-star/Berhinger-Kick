@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "engine.hpp"
+#include "host_audio.hpp"
+#include <sstream>
 #include "sample_library.hpp"
 #include "audio_queue.hpp"
 #include "control_surface.hpp"
@@ -1755,6 +1757,57 @@ void testKickProjectImport(const std::filesystem::path& directory,const std::fil
           "malformed XML changed the existing session");
 }
 
+void testVst3AudioBridge(const std::filesystem::path& directory){
+    const auto sample=(directory/"host-kick.wav").u8string();
+    wav(sample,Rate,1,4096);
+    auto engine=std::make_unique<Engine>();
+    std::string error;
+    check(engine->load(0,sample,error),error.c_str());
+    auto bridge=std::make_unique<HostAudio>(*engine);
+    for(double sampleRate:{44100.,48000.,96000.}){
+        bridge->prepare(sampleRate);
+        std::array<float,511> left{},right{};
+        int at=0,firstSignal=-1;
+        double peak=0.;
+        for(int pass=0;pass<14;++pass){
+            const int size=pass%2?511:127;
+            if(pass==0)bridge->note(0,36,110,60);
+            bridge->process(left.data(),right.data(),size);
+            for(int i=0;i<size;++i){
+                check(std::isfinite(left[i])&&std::isfinite(right[i]),"invalid host audio sample");
+                peak=std::max(peak,std::abs(double(left[i])));
+                if(firstSignal<0&&std::abs(left[i])>.001f)firstSignal=at+i;
+            }
+            at+=size;
+        }
+        check(bridge->latency()>0&&firstSignal>=bridge->latency()+55&&peak>.06,
+              "variable host blocks or resampling lost the MIDI hit");
+    }
+    bridge->prepare(48000.);
+    engine->setSequenceBars(4);
+    engine->setSequenceLoop(1,3);
+    check(engine->insertStepEvent(0,2*Steps,false),"could not stage a host-synced note");
+    bridge->clock({136.,4.,96000,true,true},511,true);
+    std::array<float,511> left{},right{};
+    bridge->process(left.data(),right.data(),511);
+    auto snapshot=engine->snapshot();
+    check(snapshot.playing&&snapshot.playBar==2&&snapshot.step==0&&snapshot.hostTempo==136.&&
+          snapshot.tempo==120.,"host tempo or position displaced the project grid");
+    bridge->clock({136.,0.,0,true,true},511,true);
+    bridge->process(left.data(),right.data(),511);
+    snapshot=engine->snapshot();
+    check(snapshot.playBar==1&&snapshot.step==0,"host seek did not restart from the pattern's loop start");
+    bridge->clock({136.,0.,0,false,true},511,true);
+    bridge->process(left.data(),right.data(),511);
+    check(!engine->snapshot().playing,"host stop received but KICK kept running");
+    std::stringstream state;
+    check(engine->save(state,error),error.c_str());
+    check(engine->open(state,error),error.c_str());
+    snapshot=engine->snapshot();
+    check(snapshot.hostTempo==0.&&snapshot.tempo==120.&&snapshot.sequences[0].drum[0][2*Steps],
+          "DAW project state lost the pattern or persisted the host BPM override");
+}
+
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -1799,6 +1852,7 @@ int main(int argc,char**argv){try{
     testLoopHistory(dir);
     testPatternLoopPoints(dir);
     testLongPattern(dir);
+    testVst3AudioBridge(dir);
     if(argc>2)testKickProjectImport(dir,std::filesystem::u8path(argv[2]));
     testMelodicRecording(dir);
     testPolyphonicMelody(dir);
