@@ -48,7 +48,7 @@ if(NOT CMAKE_CONFIGURATION_TYPES)
         LIBRARY_OUTPUT_DIRECTORY "$<TARGET_PROPERTY:KickLabVST3,SMTG_PLUGIN_PACKAGE_PATH>/Contents/x86_64-win")
 endif()
 
-set(kick_bundle "$<TARGET_FILE_DIR:KickLabVST3>/../..")
+set(kick_bundle "$<TARGET_GENEX_EVAL:KickLabVST3,$<TARGET_PROPERTY:KickLabVST3,SMTG_PLUGIN_PACKAGE_PATH>>")
 add_custom_command(TARGET KickLabVST3 POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/demo-kit"
         "${kick_bundle}/Contents/Resources/demo-kit"
