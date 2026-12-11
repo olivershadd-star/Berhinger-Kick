@@ -378,7 +378,7 @@ public:
         case T::Keyboard:if(pressed)enterKeyboardMode();break;
         case T::Chords:if(pressed)showSurfaceChords(surface.focusedDisplay);break;
         case T::Step:if(pressed)enterStepMode();break;
-        case T::Pattern:if(pressed)showSurfaceNextSequence(surface.focusedDisplay);break;
+        case T::Pattern:if(pressed){if(surface.shift)showSurfaceLoopPoints();else showSurfaceNextSequence(surface.focusedDisplay);}break;
         case T::Events:if(pressed){if(surface.shift)showSurfaceListEdit();else showSurfaceEvents(surface.focusedDisplay);}break;
         case T::Duplicate:if(pressed){if(surface.shift)showSurfaceEditOperations();else {duplicateSourceSequence=engine.snapshot().sequence;status=L"MIDI — Duplicate armé ; choisis maintenant A–H.";}}break;
         case T::Select:selectLatch=pressed;if(pressed){soloLatch=muteLatch=false;selectTrack(selected);status=L"MIDI — Select maintenu ; frappe un pad pour choisir la piste Step.";}break;
@@ -395,18 +395,19 @@ public:
         case T::FileSave:if(pressed){if(surface.shift)project(true);else fileMenu();}break;
         case T::Settings:if(pressed)settingsMenu();break;
         case T::Follow:if(pressed)cycleRecordQuantize();break;
-        case T::Record:if(pressed)toggleRecord();break;
-        case T::Pitch:if(pressed)showSurfaceProgram(surface.focusedDisplay);break;
+        case T::Record:if(pressed){if(surface.shift)showSurfaceMetronome();else toggleRecord();}break;
+        case T::Pitch:if(pressed)showSurfaceProgram(surface.focusedDisplay,surface.shift);break;
         case T::Tempo:if(pressed)showSurfaceTempo(surface.focusedDisplay);break;
         case T::NoteRepeat:if(pressed)openNoteRepeat();break;
         case T::Erase:if(pressed)showSurfaceEditOperations();break;
         case T::FixedVelocity:if(pressed)openFixedVelocity();break;
-        case T::Scene:if(pressed)showSurfaceSong(surface.focusedDisplay);break;
+        case T::Scene:if(pressed){if(surface.shift)showSurfaceRouting();else showSurfaceSong(surface.focusedDisplay);}break;
         case T::Variation:if(pressed)showVariation();break;
         case T::Swing:if(pressed)openPerformancePage(lab::DisplayModule::Swing);break;
         case T::Restart:if(pressed)restartPattern();break;
-        case T::Tap:if(pressed)tapTempo();break;
-        case T::Volume:case T::Lock:case T::Mod:
+        case T::Tap:if(pressed){if(surface.shift)showSurfaceMetronome();else tapTempo();}break;
+        case T::Mod:if(pressed)showSurfaceEnvelopes();break;
+        case T::Volume:case T::Lock:
             if(pressed)status=L"MIDI — "+midiCommandLabels[target]+L" : commande reçue, fonction à venir.";
             break;
         case T::Auto:if(pressed)handleAutomationCommand(surface.shift);break;
@@ -529,8 +530,9 @@ public:
         if(answer==IDCANCEL)return false;if(answer==IDYES)return saveProject(false);return true;
     }
     void resetProjectUi(){
-        waveInput.stop(window);waveInput.clear();engine.cancelLoopCapture();looperBars=1;looperReverse=false;
+        waveInput.stop(window);waveInput.clear();engine.clearLoopCapture();looperBars=1;looperReverse=false;
         surface=lab::SurfaceState{};selected=tab=padGroup=stepTrack=eventStep=listEditRow=mixerBank=mixerParameter=padMixerBank=padMixerParameter=sequencerBar=0;colorSelection=3;colorAllPads=false;duplicateSourceSequence=-1;padMode=0;
+        engine.setRecordArmed(false);
         selectLatch=soloLatch=muteLatch=recordArmed=automationWrite=sequencerView=stepFollow=false;songChoice=songSelected=programSelected=0;songRepeats=1;
         editSourcePad=0;editDestinationPad=1;editPadRole=0;eraseSequence=eraseTrack=eraseStartStep=0;eraseEndStep=15;copiedBarSequence=copiedBar=copiedPattern=copiedPad=copiedPadProgram=copiedKitProgram=-1;
         selectedInsert=editorInsertPage=editorDrag=0;surfaceDragDisplay=surfaceDragKnob=-1;surfaceDragStartY=surfaceDragLastStep=0;
@@ -583,6 +585,7 @@ public:
     std::wstring recordQuantizeName()const{return L"1/"+number(recordQuantize);}
     void toggleRecord(){
         recordArmed=!recordArmed;
+        engine.setRecordArmed(recordArmed);
         if(!recordArmed)engine.finishMelodyRecording();
         status=recordArmed?L"REC armé · quantification "+recordQuantizeName()+L" · lance PLAY puis joue les pads.":L"REC désarmé.";
     }
@@ -714,7 +717,7 @@ public:
         case lab::SurfaceAction::StepToggle:if(event.index>=0&&event.index<lab::SurfacePads&&event.value>=0&&event.value<lab::SurfaceSteps){auto snapshot=engine.snapshot();if(snapshot.sequences[snapshot.sequence].mode==lab::PerformanceMode::Drum)selectPad(event.index);engine.toggle(event.index,event.value);markProjectDirty();}break;
         case lab::SurfaceAction::PlayPause:{auto s=engine.snapshot();engine.setPlaying(!s.playing);break;}
         case lab::SurfaceAction::Stop:{
-            engine.stop();recordArmed=false;
+            engine.stop();recordArmed=false;engine.setRecordArmed(false);
             const auto capture=engine.loopCaptureInfo().state;
             if(capture==lab::LoopCaptureState::Armed||capture==lab::LoopCaptureState::Recording)
                 engine.cancelLoopCapture();
@@ -774,7 +777,7 @@ public:
         const int clientY=std::clamp(designY*std::max(1,height)/DesignHeight,0,std::max(0,height-1));
         PostMessageW(window,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(clientX,clientY));
     }
-    static constexpr int InteractionSmokeSteps=33;
+    static constexpr int InteractionSmokeSteps=34;
     void smokeTestMidiAutomation(){
         using T=lab::MidiCommandTarget;
         const auto savedCommands=midiCommands;
@@ -783,7 +786,7 @@ public:
         const auto savedPacked=midiLastPacked;
         midiCommands={};
         midiQlinks={};
-        constexpr T inactive[]={T::Volume,T::Lock,T::Mod};
+        constexpr T inactive[]={T::Volume,T::Lock};
         const auto sendCc=[this](unsigned cc,unsigned value){
             SendMessageW(window,MidiMessage,0xb0u|(cc<<8)|(value<<16),-1);
         };
@@ -811,6 +814,8 @@ public:
         };
         midiButtonIs(T::Channel,Module::MidiControl);
         midiButtonIs(T::Macro,Module::Macros);
+        midiButtonIs(T::Mod,Module::Sample);
+        if(surface.displays[0].page!=7)smokeFailed=true;
         midiButtonIs(T::Scene,Module::Song);
         midiButtonIs(T::NoteRepeat,Module::NoteRepeat);
         activateSurfaceSoft(0,3,0);
@@ -1128,6 +1133,32 @@ public:
            !second->melodyEvent(0,64)||routingSlot!=3||!state->returns[0].inserts[3].bypass)smokeFailed=true;
     }
 
+    void smokeTestPerformanceSettings(){
+        using Module=lab::DisplayModule;
+        tab=0;
+        surface.focusDisplay(0);
+        engine.setSequenceBars(3);
+        const auto pattern=sideCommandBox(2);
+        click(pattern.x+pattern.w/2,pattern.y+pattern.h/2,true);
+        if(surface.displays[0].module!=Module::LoopPoints)smokeFailed=true;
+        setSurfaceQLink(0,0,.5);
+        setSurfaceQLink(0,1,.5);
+        const auto tap=transportBox(2);
+        click(tap.x+tap.w/2,tap.y+tap.h/2,true);
+        if(surface.displays[0].module!=Module::Metronome)smokeFailed=true;
+        setSurfaceQLink(0,3,.5);
+        const auto mod=performanceButtonBox(1);
+        click(mod.x+mod.w/2,mod.y+mod.h/2,false);
+        if(surface.displays[0].module!=Module::Sample||surface.displays[0].page!=7)smokeFailed=true;
+        setSurfaceQLink(0,0,.4);
+        auto state=std::make_unique<lab::Snapshot>();
+        engine.snapshotInto(*state);
+        const auto& sequence=state->sequences[state->sequence];
+        const int pad=surface.displays[0].pad;
+        if(sequence.firstPlaybackBar()!=1||sequence.endPlaybackBar()!=2||
+           state->metronome.countInBars!=1||std::abs(state->edits[pad].hold-.4)>.001)smokeFailed=true;
+    }
+
     void advanceInteractionSmokeTest(){
         // Exercise the real Win32 mouse route rather than merely opening the
         // window. This catches regressions in hit testing, Pad/KICK switching,
@@ -1190,6 +1221,7 @@ public:
         case 30:smokeTestCustomQLinks();break;
         case 31:smokeTestTimingAndRouting();break;
         case 32:smokeTestMelodyTracksAndReturnChain();break;
+        case 33:smokeTestPerformanceSettings();break;
         default:break;
         }
         if(!failedBefore&&smokeFailed)smokeTrace<<"Assertion failed at step "<<(smokeStep-1)<<std::endl;

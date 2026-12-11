@@ -75,6 +75,10 @@ jobs:
           body: |
             Windows x64 portable build tested by GitHub Actions.
 
+            Version 1.6.0 preview adds pad amplitude, pitch and resonant filter
+            envelopes, a recording count-in and metronome, pattern loop points,
+            and Looper undo and redo with up to 16 measures per take.
+
             Version 1.5.0 preview adds independent polyphonic melody tracks
             and four serial inserts per FX return. Existing projects keep
             their melody and return settings when opened.

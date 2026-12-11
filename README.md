@@ -8,6 +8,8 @@ Portage communautaire indépendant à partir du code source de Behringer KICK (M
 
 [**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.0.0/KickLab-Windows-x64-1.0.0.zip) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-1.0.0-Mode-emploi-FR.pdf) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.0.0) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
+La **1.6.0 preview** reprend les enveloppes de voix KICK, ajoute le métronome avec décompte et les bornes de boucle par pattern, et étend le Looper à seize mesures avec annulation et rétablissement des prises. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.6.0-preview)
+
 La **1.5.0 preview** ajoute les pistes mélodiques indépendantes pour jouer plusieurs instruments dans un pattern, ainsi que quatre inserts par retour d’effets. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.5.0-preview)
 
 La **1.4.0 preview** porte le décalage d’événements, le Warp pendant la lecture, le LFO de voix et le routage par piste avec quatre retours FX. Le catalogue contient 200 effets Airwindows. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.4.0-preview)

@@ -265,6 +265,41 @@ bool readExtendedPadSettings(std::istream& stream,PadEdit& edit){
     return edit.lfoShape>=0&&edit.lfoShape<=4&&range(edit.lfoRate,.1,20.)&&range(edit.lfoPitch,0.,12.)&&
         range(edit.lfoFilter,0.,1.)&&range(edit.lfoLevel,0.,1.)&&range(edit.lfoPan,0.,1.);
 }
+bool envelopeSettingsChanged(const EnvelopeSettings& value){
+    const EnvelopeSettings defaults;
+    return value.attack!=defaults.attack||value.hold!=defaults.hold||value.decay!=defaults.decay||
+        value.sustain!=defaults.sustain||value.release!=defaults.release;
+}
+bool voiceEnvelopeSettings(const PadEdit& edit){
+    return edit.hold!=0.||edit.pitchDepth!=0.||edit.filterDepth!=0.||edit.voiceFilter!=VoiceFilter::Off||
+        edit.cutoffHz!=8000.||edit.resonance!=0.||envelopeSettingsChanged(edit.pitchEnvelope)||
+        envelopeSettingsChanged(edit.filterEnvelope);
+}
+bool validEnvelopeSettings(const EnvelopeSettings& value){
+    const double values[]={value.attack,value.hold,value.decay,value.sustain,value.release};
+    return std::all_of(std::begin(values),std::end(values),[](double x){return std::isfinite(x)&&x>=0.&&x<=1.;});
+}
+bool validVoiceEnvelopeSettings(const PadEdit& edit){
+    const auto range=[](double value,double min,double max){return std::isfinite(value)&&value>=min&&value<=max;};
+    return edit.voiceFilter>=VoiceFilter::Off&&edit.voiceFilter<=VoiceFilter::BandPass&&
+        range(edit.hold,0.,1.)&&range(edit.pitchDepth,-48.,48.)&&range(edit.filterDepth,-1.,1.)&&
+        range(edit.cutoffHz,20.,20000.)&&range(edit.resonance,0.,1.)&&
+        validEnvelopeSettings(edit.pitchEnvelope)&&validEnvelopeSettings(edit.filterEnvelope);
+}
+void writeVoiceEnvelopeSettings(std::ostream& stream,const PadEdit& edit){
+    stream<<' '<<edit.hold<<' '<<edit.pitchDepth<<' '<<edit.filterDepth<<' '<<int(edit.voiceFilter)<<' '
+          <<edit.cutoffHz<<' '<<edit.resonance;
+    for(const auto envelope:{edit.pitchEnvelope,edit.filterEnvelope})
+        stream<<' '<<envelope.attack<<' '<<envelope.hold<<' '<<envelope.decay<<' '<<envelope.sustain<<' '<<envelope.release;
+}
+bool readVoiceEnvelopeSettings(std::istream& stream,PadEdit& edit){
+    int filterType=0;
+    if(!(stream>>edit.hold>>edit.pitchDepth>>edit.filterDepth>>filterType>>edit.cutoffHz>>edit.resonance))return false;
+    edit.voiceFilter=VoiceFilter(filterType);
+    for(auto* envelope:{&edit.pitchEnvelope,&edit.filterEnvelope})
+        if(!(stream>>envelope->attack>>envelope->hold>>envelope->decay>>envelope->sustain>>envelope->release))return false;
+    return validVoiceEnvelopeSettings(edit);
+}
 void writeStepEvent(std::ostream& stream,const StepEvent& event,bool timing){
     stream<<' '<<event.velocity<<' '<<event.probability<<' '<<event.ratchet<<' '<<event.length;
     if(timing)stream<<' '<<event.timingOffset;
@@ -338,10 +373,88 @@ struct Engine::Impl {
     float limiterGain=1.f;
     std::array<int,Pads> trackMeterHold{};
     int mixMeterHold=0,preMeterHold=0,outMeterHold=0;
+    struct LoopTake {
+        std::vector<float> audio;
+        int tempo=0;
+    };
+    static constexpr int LoopHistoryLimit=4;
     LoopCaptureInfo capture;
-    std::vector<float> captureAudio;
-    int captureTempo=120;
+    LoopTake loopInProgress,loopTake;
+    std::vector<LoopTake> loopUndo,loopRedo;
     bool captureOverdub=false;
+
+    void pushLoopHistory(std::vector<LoopTake>& history,LoopTake take){
+        constexpr size_t budget=64*1024*1024/sizeof(float);
+        size_t samples=take.audio.size();
+        for(const auto& item:history)samples+=item.audio.size();
+        while(!history.empty()&&(history.size()>=LoopHistoryLimit||samples>budget)){
+            samples-=history.front().audio.size();
+            history.erase(history.begin());
+        }
+        history.push_back(std::move(take));
+    }
+    void commitLoopCapture(){
+        // Called from control operations. The render callback only fills the
+        // new buffer and marks it ready, so history never allocates there.
+        if(capture.state!=LoopCaptureState::Ready||loopInProgress.audio.empty())return;
+        pushLoopHistory(loopUndo,std::move(loopTake));
+        loopRedo.clear();
+        loopTake=std::exchange(loopInProgress,{});
+    }
+    void setCompletedLoopInfo(){
+        const int frames=int(loopTake.audio.size()/2);
+        capture={frames?LoopCaptureState::Ready:LoopCaptureState::Empty,frames,frames};
+        captureOverdub=false;
+    }
+    void resetLoopCapture(){
+        capture={};
+        loopInProgress={};
+        loopTake={};
+        loopUndo.clear();
+        loopRedo.clear();
+        captureOverdub=false;
+    }
+    struct MetronomePlayback {
+        static constexpr int ClickFrames=960;
+        std::array<std::array<float,ClickFrames>,2> clicks{};
+        double countFrames=0,beatFrames=0,untilBeat=0;
+        int position=ClickFrames,kind=0;
+        bool recordArmed=false;
+
+        MetronomePlayback(){
+            // The original click WAVs were omitted from the source release.
+            // Two generated clicks keep the bar accent distinct from the beat.
+            for(int accent=0;accent<2;++accent)
+                for(int n=0;n<ClickFrames;++n){
+                    const double time=double(n)/Rate;
+                    clicks[accent][n]=float(.5*std::sin(6.283185307179586*(accent?1760.:1170.)*time)*std::exp(-time*260.));
+                }
+        }
+        void reset(){position=ClickFrames;countFrames=beatFrames=untilBeat=0;}
+        void startCount(const Snapshot& state){
+            reset();
+            if(!recordArmed||!state.metronome.countInBars)return;
+            const auto& sequence=state.sequences[state.sequence];
+            beatFrames=state.barFrames(state.sequence,sequence.firstPlaybackBar(state.songPlaying))/sequence.meter().numerator;
+            countFrames=beatFrames*state.sequences[state.sequence].meter().numerator*state.metronome.countInBars;
+        }
+        bool shouldClick(MetronomeMode mode)const{
+            return mode==MetronomeMode::Both||(recordArmed?mode==MetronomeMode::Record:mode==MetronomeMode::Play);
+        }
+        int beatsRemaining()const{return countFrames>0?int(std::ceil(countFrames/beatFrames)):0;}
+        void mix(float* out,float level,int offset,bool accent){
+            if(offset<0&&position>=ClickFrames)return;
+            for(int n=0;n<Block;++n){
+                if(n==offset){position=0;kind=accent?1:0;}
+                if(position>=ClickFrames)continue;
+                const float click=clicks[kind][position++]*level;
+                for(int channel=0;channel<2;++channel){
+                    auto& sample=out[2*n+channel];
+                    sample=std::clamp(sample+click,-MasterCeiling,MasterCeiling);
+                }
+            }
+        }
+    } metronome;
     double untilStep=0, stepDuration=0;
     struct TimedEvent {
         StepEvent event;
@@ -378,6 +491,8 @@ struct Engine::Impl {
     uint64_t arpGeneration=1;
     std::array<std::array<std::array<int,InsertParameters>,InsertSlots>,Pads> appliedEffectAutomation{};
     Impl(){
+        loopUndo.reserve(LoopHistoryLimit);
+        loopRedo.reserve(LoopHistoryLimit);
         for(auto& pad:appliedEffectAutomation)for(auto& slot:pad)slot.fill(-2);
         // AudIO's pool is process-wide. Its storage must outlive every graph,
         // including the old graph while a replacement project is constructed.
@@ -926,7 +1041,7 @@ void Engine::release(int pad){
 }
 void Engine::releasePerformancePad(int){int source=0;{std::lock_guard<std::mutex> lock(impl->mutex);source=impl->state.sequences[impl->state.sequence].sourcePad;}release(source);}
 void Engine::setEdit(int pad,const PadEdit& requested){
-    if(pad<0||pad>=Pads)return;
+    if(pad<0||pad>=Pads||!validVoiceEnvelopeSettings(requested))return;
     const double values[]={requested.start,requested.end,requested.gain,requested.pan,requested.semitones,requested.fadeMs,requested.attack,requested.decay,requested.sustain,requested.release,requested.sourceBpm,requested.lfoRate,requested.lfoPitch,requested.lfoFilter,requested.lfoLevel,requested.lfoPan};
     for(double v:values)if(!std::isfinite(v))return;
     PadEdit edit=requested;
@@ -1083,12 +1198,12 @@ bool Engine::deleteStepEvent(int track,int absoluteStep,bool melodic,int note){
     return true;
 }
 void Engine::clearPattern(){std::lock_guard<std::mutex> lock(impl->mutex);impl->cancelMelodyEdits(impl->state.sequence);auto& sequence=impl->state.sequences[impl->state.sequence];sequence.drum={};sequence.clear(0,MaxSequenceSteps);for(auto& lane:sequence.trackMelodies)lane.notes.clear(0,MaxSequenceSteps);sequence.audioRegions.clear();sequence.drumEvents={};sequence.trackAutomation={};sequence.effectAutomation={};}
-void Engine::demoPattern(){std::lock_guard<std::mutex> lock(impl->mutex);impl->cancelMelodyEdits(impl->state.sequence);auto& sequence=impl->state.sequences[impl->state.sequence];sequence.drum={};sequence.clear(0,MaxSequenceSteps);for(auto& lane:sequence.trackMelodies)lane.notes.clear(0,MaxSequenceSteps);sequence.audioRegions.clear();sequence.drumEvents={};sequence.trackAutomation={};sequence.effectAutomation={};sequence.bars=1;impl->state.viewBar=0;for(int s:{0,4,8,12})sequence.drum[0][s]=true;for(int s:{4,12})sequence.drum[1][s]=true;for(int s=0;s<16;s+=2)sequence.drum[2][s]=true;sequence.drum[3][14]=true;sequence.sourcePad=12;sequence.rootNote=48;const int notes[8]={48,48,50,55,53,50,48,55};for(int i=0;i<8;++i)sequence.melody[i*2]=notes[i];}
+void Engine::demoPattern(){std::lock_guard<std::mutex> lock(impl->mutex);impl->cancelMelodyEdits(impl->state.sequence);auto& sequence=impl->state.sequences[impl->state.sequence];sequence.drum={};sequence.clear(0,MaxSequenceSteps);for(auto& lane:sequence.trackMelodies)lane.notes.clear(0,MaxSequenceSteps);sequence.audioRegions.clear();sequence.drumEvents={};sequence.trackAutomation={};sequence.effectAutomation={};sequence.bars=1;sequence.loopFirst=sequence.loopEnd=0;impl->state.viewBar=0;for(int s:{0,4,8,12})sequence.drum[0][s]=true;for(int s:{4,12})sequence.drum[1][s]=true;for(int s=0;s<16;s+=2)sequence.drum[2][s]=true;sequence.drum[3][14]=true;sequence.sourcePad=12;sequence.rootNote=48;const int notes[8]={48,48,50,55,53,50,48,55};for(int i=0;i<8;++i)sequence.melody[i*2]=notes[i];}
 void Engine::selectSequence(int requested){
     requested=std::clamp(requested,0,Sequences-1);std::scoped_lock lock(impl->mutex,impl->audioMutex);auto& s=impl->state;
-    impl->finishMelodyRecording(true);impl->stopMidiVoices();impl->recordingSequence=-1;
+    impl->finishMelodyRecording(true);impl->stopMidiVoices();impl->recordingSequence=-1;impl->metronome.reset();
     impl->prepareProgram(s.sequences[requested].program);impl->activatePreparedProgram();
-    s.sequence=requested;s.queuedSequence=-1;s.queuedProgram=-1;s.viewBar=0;s.playBar=0;s.step=-1;s.songPlaying=false;s.songPosition=-1;impl->nextStep=0;impl->timedCount=0;impl->earlyStep=-1;impl->untilStep=0;impl->ratchetRemaining.fill(0);impl->gateRemaining.fill(0);
+    s.sequence=requested;s.queuedSequence=-1;s.queuedProgram=-1;s.viewBar=0;s.playBar=0;s.step=-1;s.songPlaying=false;s.songPosition=-1;impl->nextStep=s.sequences[requested].firstPlaybackBar()*Steps;impl->timedCount=0;impl->earlyStep=-1;impl->untilStep=0;impl->ratchetRemaining.fill(0);impl->gateRemaining.fill(0);
 }
 void Engine::queueSequence(int requested){
     requested=std::clamp(requested,0,Sequences-1);bool playing=false;
@@ -1145,7 +1260,7 @@ void Engine::setTimeSignature(int index){
     auto& state=impl->state;
     auto& sequence=state.sequences[state.sequence];
     sequence.signature=index;
-    if(!sequence.activeStep(impl->nextStep))impl->nextStep=((impl->nextStep/Steps+1)%sequence.bars)*Steps;
+    if(!sequence.activeStep(impl->nextStep))impl->nextStep=sequence.firstPlaybackBar(impl->state.songPlaying)*Steps;
 }
 void Engine::setBarTempo(int bar,double tempo){
     if(bar<0||bar>=MaxBars||!std::isfinite(tempo)||(tempo!=0&&(tempo<40||tempo>240)))return;
@@ -1178,8 +1293,11 @@ static int recordingQuantum(const TimeSignature& meter,int division){
     const int grid=meter.denominator*meter.stepsPerBeat();
     return std::max(1,grid/std::max(4,division));
 }
-static int nextGridStep(int bar,int step,const SequenceData& sequence){
-    return step<sequence.meter().stepsPerBar()?bar*Steps+step:((bar+1)%sequence.bars)*Steps;
+static int nextGridStep(int bar,int step,const SequenceData& sequence,bool song){
+    if(step<sequence.meter().stepsPerBar())return bar*Steps+step;
+    const int next=bar+1;
+    const int first=sequence.firstPlaybackBar(song);
+    return (next>=first&&next<sequence.endPlaybackBar(song)?next:first)*Steps;
 }
 bool Engine::copyBar(int sourceSequence,int sourceBar,int destinationSequence,int destinationBar){
     if(sourceSequence<0||sourceSequence>=Sequences||destinationSequence<0||destinationSequence>=Sequences
@@ -1376,7 +1494,35 @@ void Engine::setProgramColorModes(EmptyPadColorMode emptyMode,PadOffColorMode of
     if(int(emptyMode)<0||int(emptyMode)>int(EmptyPadColorMode::Dim)||int(offMode)<0||int(offMode)>int(PadOffColorMode::Dim)||int(onMode)<0||int(onMode)>int(PadOnColorMode::Full))return;
     std::lock_guard<std::mutex> lock(impl->mutex);auto& program=impl->state.programs[impl->state.program];program.emptyPadColor=emptyMode;program.padOffColor=offMode;program.padOnColor=onMode;
 }
-void Engine::setSequenceBars(int bars){std::lock_guard<std::mutex> lock(impl->mutex);auto& s=impl->state;auto& sequence=s.sequences[s.sequence];sequence.bars=std::clamp(bars,1,MaxBars);impl->cancelMelodyEdits(s.sequence,sequence.bars*Steps);s.viewBar=std::min(s.viewBar,sequence.bars-1);if(impl->nextStep>=sequence.bars*Steps)impl->nextStep=0;impl->timedCount=0;impl->earlyStep=-1;}
+void Engine::setSequenceBars(int bars){std::lock_guard<std::mutex> lock(impl->mutex);auto& s=impl->state;auto& sequence=s.sequences[s.sequence];sequence.bars=std::clamp(bars,1,MaxBars);if(sequence.loopEnd){
+        sequence.loopEnd=std::min(sequence.loopEnd,sequence.bars);
+        sequence.loopFirst=std::min(sequence.loopFirst,sequence.loopEnd-1);
+    }impl->cancelMelodyEdits(s.sequence,sequence.bars*Steps);s.viewBar=std::min(s.viewBar,sequence.bars-1);if(impl->nextStep>=sequence.bars*Steps)impl->nextStep=sequence.firstPlaybackBar(s.songPlaying)*Steps;impl->timedCount=0;impl->earlyStep=-1;}
+void Engine::setSequenceLoop(int firstBar,int endBar){
+    std::lock_guard<std::mutex> lock(impl->mutex);
+    auto& state=impl->state;
+    auto& sequence=state.sequences[state.sequence];
+    if(endBar!=0&&(firstBar<0||firstBar>=endBar||endBar>sequence.bars))return;
+    sequence.loopFirst=endBar?firstBar:0;
+    sequence.loopEnd=endBar;
+    if(state.step<0&&!state.songPlaying)impl->nextStep=sequence.firstPlaybackBar()*Steps;
+    else if(!state.songPlaying){
+        // Re-evaluate the pending bar boundary without interrupting the
+        // current step or the notes that already started.
+        const int boundary=sequence.firstPlaybackBar()*Steps;
+        const int nextBar=impl->nextStep/Steps;
+        if(impl->nextStep%Steps==0&&nextBar!=state.playBar&&
+           (nextBar<sequence.firstPlaybackBar()||nextBar>=sequence.endPlaybackBar())){
+            impl->nextStep=boundary;
+            auto& events=impl->timedEvents;
+            const auto end=events.begin()+impl->timedCount;
+            impl->timedCount=int(std::remove_if(events.begin(),end,[](const auto& event){
+                return event.event.timingOffset<0;
+            })-events.begin());
+            impl->earlyStep=-1;
+        }
+    }
+}
 void Engine::setViewBar(int bar){std::lock_guard<std::mutex> lock(impl->mutex);auto& s=impl->state;s.viewBar=std::clamp(bar,0,s.sequences[s.sequence].bars-1);}
 void Engine::setGroup(int requested){
     requested=std::clamp(requested,0,Groups-1);
@@ -1535,7 +1681,7 @@ bool Engine::recordHit(int pad,int note,int quantizeDivision,int velocity){
         const int interval=program.clipLaunchDivision==1?meter.stepsPerBar():recordingQuantum(meter,program.clipLaunchDivision);
         target=(int(position)/interval+1)*interval;
     }else target=int(std::floor((position+quantum*.5)/quantum))*quantum;
-    target=nextGridStep(state.playBar,target,sequence);
+    target=nextGridStep(state.playBar,target,sequence,state.songPlaying);
     StepEvent event;event.velocity=std::clamp(velocity,1,127);if(note<0){sequence.drum[pad][target]=true;sequence.drumEvents[pad][target]=event;}else{if(!sequence.editMelody().putMelodyNote(target,note,event))return false;impl->cancelMelodyNote(state.sequence,target,sequence.editMelodyTrack,note);}
     return true;
 }
@@ -1563,7 +1709,7 @@ std::array<LiveMelodyNote,PadChordVoices> Engine::pressMelodyNotes(int pad,const
         const double withinStep=std::clamp(1.-impl->untilStep/stepSamples,0.,1.);
         const double position=impl->recordingStep%Steps+withinStep;
         const int quantized=std::min(meter.stepsPerBar(),int(std::floor((position+quantum*.5)/quantum))*quantum);
-        target=nextGridStep(impl->recordingStep/Steps,quantized,sequence);
+        target=nextGridStep(impl->recordingStep/Steps,quantized,sequence,state.songPlaying);
         // A quantized hit ahead of the clock has already sounded live.
         // Suppress that first playback occurrence while keeping future loops.
         if(quantized>position)suppressThrough=impl->recordingClock+quantized-position+Block/stepSamples;
@@ -1608,14 +1754,35 @@ void Engine::deleteSongStep(int position){std::lock_guard<std::mutex> lock(impl-
 void Engine::clearSong(){std::lock_guard<std::mutex> lock(impl->mutex);auto& s=impl->state;s.song={};s.songLength=0;s.songPlaying=false;s.songPosition=-1;s.songRepeat=0;}
 void Engine::playSong(){
     int first=-1;{std::lock_guard<std::mutex> lock(impl->mutex);if(impl->state.songLength)first=impl->state.song[0].sequence;}if(first<0)return;
-    selectSequence(first);std::lock_guard<std::mutex> lock(impl->mutex);auto& s=impl->state;s.songPlaying=true;s.songPosition=0;s.songRepeat=0;s.playing=true;
+    selectSequence(first);std::lock_guard<std::mutex> lock(impl->mutex);auto& s=impl->state;s.songPlaying=true;s.songPosition=0;s.songRepeat=0;s.playing=true;impl->nextStep=0;if(!impl->offlineRender)impl->metronome.startCount(s);
 }
 void Engine::setPlaying(bool playing){
     std::lock_guard<std::mutex> lock(impl->mutex);
-    if(!playing){impl->finishMelodyRecording(true);impl->stopMidiVoices();}
-    impl->state.playing=playing;
+    auto& state=impl->state;
+    if(!playing){
+        impl->finishMelodyRecording(true);
+        impl->stopMidiVoices();
+        impl->metronome.reset();
+    }else if(!state.playing&&state.step<0){
+        impl->nextStep=state.sequences[state.sequence].firstPlaybackBar(state.songPlaying)*Steps;
+        if(!impl->offlineRender)impl->metronome.startCount(state);
+    }
+    state.playing=playing;
 }
-void Engine::stop(){std::scoped_lock lock(impl->mutex,impl->audioMutex);auto& s=impl->state;impl->finishMelodyRecording(true);impl->stopMidiVoices();impl->recordingSequence=-1;impl->cancelPreparedProgram();s.playing=false;s.songPlaying=false;s.noteRepeat=false;s.arpeggiator=false;s.songPosition=-1;s.songRepeat=0;s.queuedSequence=-1;s.queuedGroup=-1;s.step=-1;s.playBar=0;s.mixPeak=s.peak=s.preLimiterPeak=s.limiterReductionDb=0;s.trackPeaks={};impl->trackMeterHold={};impl->mixMeterHold=impl->preMeterHold=impl->outMeterHold=0;impl->limiterGain=1;impl->untilStep=impl->untilRepeat=0;impl->nextStep=0;impl->timedCount=0;impl->earlyStep=-1;impl->repeatPad=-1;impl->resetArpeggio();impl->ratchetRemaining.fill(0);impl->gateRemaining.fill(0);for(int p=0;p<Pads;++p){impl->players[p]->stop();impl->resetRoutedVoice(p);impl->pendingPitch[p].store(1000);}impl->previewPlayer->stop();}
+void Engine::setMetronome(MetronomeSettings settings){
+    if(settings.mode<MetronomeMode::Off||settings.mode>MetronomeMode::Both||
+       (settings.division!=0&&settings.division!=2&&settings.division!=4&&settings.division!=8&&settings.division!=16)||
+       settings.countInBars<0||settings.countInBars>2||!std::isfinite(settings.level)||
+       settings.level<0.||settings.level>1.)return;
+    std::lock_guard<std::mutex> lock(impl->mutex);
+    impl->state.metronome=settings;
+}
+void Engine::setRecordArmed(bool armed){
+    std::lock_guard<std::mutex> lock(impl->mutex);
+    impl->metronome.recordArmed=armed;
+    if(!armed&&impl->metronome.countFrames>0)impl->metronome.reset();
+}
+void Engine::stop(){std::scoped_lock lock(impl->mutex,impl->audioMutex);auto& s=impl->state;impl->metronome.reset();impl->finishMelodyRecording(true);impl->stopMidiVoices();impl->recordingSequence=-1;impl->cancelPreparedProgram();s.playing=false;s.songPlaying=false;s.noteRepeat=false;s.arpeggiator=false;s.songPosition=-1;s.songRepeat=0;s.queuedSequence=-1;s.queuedGroup=-1;s.step=-1;s.playBar=0;s.mixPeak=s.peak=s.preLimiterPeak=s.limiterReductionDb=0;s.trackPeaks={};impl->trackMeterHold={};impl->mixMeterHold=impl->preMeterHold=impl->outMeterHold=0;impl->limiterGain=1;impl->untilStep=impl->untilRepeat=0;impl->nextStep=s.sequences[s.sequence].firstPlaybackBar()*Steps;impl->timedCount=0;impl->earlyStep=-1;impl->repeatPad=-1;impl->resetArpeggio();impl->ratchetRemaining.fill(0);impl->gateRemaining.fill(0);for(int p=0;p<Pads;++p){impl->players[p]->stop();impl->resetRoutedVoice(p);impl->pendingPitch[p].store(1000);}impl->previewPlayer->stop();}
 void Engine::setTempo(double t){if(!std::isfinite(t))return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.tempo=std::clamp(t,40.,240.);}
 void Engine::setVolume(double v){if(!std::isfinite(v))return;std::lock_guard<std::mutex> lock(impl->mutex);impl->state.volume=std::clamp(v,0.,1.);impl->state.preLimiterPeak=impl->state.peak=impl->state.limiterReductionDb=0;impl->preMeterHold=impl->outMeterHold=0;}
 void Engine::resetMeters(){std::lock_guard<std::mutex> lock(impl->mutex);impl->state.trackPeaks={};impl->state.mixPeak=impl->state.preLimiterPeak=impl->state.peak=impl->state.limiterReductionDb=0;impl->trackMeterHold={};impl->mixMeterHold=impl->preMeterHold=impl->outMeterHold=0;}
@@ -1653,7 +1820,7 @@ void Engine::snapshotInto(Snapshot& result){
     // Audio can change the active sample layer at a pattern boundary or on a
     // velocity/cycle trigger. Keep state and layer metadata under one coherent
     // lock scope so the UI never observes half of two different Programs.
-    {std::scoped_lock lock(impl->mutex,impl->metadataMutex);const auto& state=impl->state;result.active=state.active;result.edits=state.edits;result.progress=state.progress;result.sequences=state.sequences;result.programs=state.programs;result.returns=state.returns;result.song=state.song;
+    {std::scoped_lock lock(impl->mutex,impl->metadataMutex);const auto& state=impl->state;result.active=state.active;result.edits=state.edits;result.progress=state.progress;result.sequences=state.sequences;result.programs=state.programs;result.returns=state.returns;result.metronome=state.metronome;result.countInBeats=impl->metronome.beatsRemaining();result.song=state.song;
      result.tempo=state.tempo;result.volume=state.volume;result.playing=state.playing;result.songPlaying=state.songPlaying;result.noteRepeat=state.noteRepeat;result.arpeggiator=state.arpeggiator;result.repeatDivision=state.repeatDivision;result.step=state.step;result.playBar=state.playBar;result.viewBar=state.viewBar;result.sequence=state.sequence;result.queuedSequence=state.queuedSequence;result.group=state.group;result.queuedGroup=state.queuedGroup;result.program=state.program;result.queuedProgram=state.queuedProgram;result.selectedTrack=state.selectedTrack;result.songLength=state.songLength;result.songPosition=state.songPosition;result.songRepeat=state.songRepeat;result.mixPeak=state.mixPeak;result.peak=state.peak;result.preLimiterPeak=state.preLimiterPeak;result.limiterReductionDb=state.limiterReductionDb;result.trackPeaks=state.trackPeaks;
      const auto& program=state.programs[state.program];
      const bool clipQueue=state.playing&&program.type==ProgramType::Clip&&program.clipLaunchDivision;
@@ -1675,6 +1842,7 @@ bool Engine::refreshRuntimeSnapshot(Snapshot& result){
     result.tempo=state.tempo;result.volume=state.volume;result.playing=state.playing;result.songPlaying=state.songPlaying;result.noteRepeat=state.noteRepeat;result.arpeggiator=state.arpeggiator;result.repeatDivision=state.repeatDivision;
     result.step=state.step;result.playBar=state.playBar;result.queuedSequence=state.queuedSequence;result.queuedGroup=state.queuedGroup;result.queuedProgram=state.queuedProgram;result.selectedTrack=state.selectedTrack;
     result.songPosition=state.songPosition;result.songRepeat=state.songRepeat;result.mixPeak=state.mixPeak;result.peak=state.peak;result.preLimiterPeak=state.preLimiterPeak;result.limiterReductionDb=state.limiterReductionDb;
+    result.countInBeats=impl->metronome.beatsRemaining();
     return true;
 }
 void Engine::render(float* out){
@@ -1682,10 +1850,16 @@ void Engine::render(float* out){
     // Never drop an audio block or pause the sample clock because the UI is reading.
     std::scoped_lock lock(impl->mutex,impl->audioMutex);
     auto& s=impl->state;
-    const bool transportWasPlaying=s.playing;
+    auto& metronome=impl->metronome;
+    const bool counting=s.playing&&metronome.countFrames>0;
+    const auto advancing=[&](){return s.playing&&!counting;};
+    const bool transportWasPlaying=advancing();
+    int clickOffset=-1;
+    bool clickAccent=false;
     // The old pattern has completed. Swap its Program at the exact boundary
     // before triggering step 1 of the queued pattern; transport never stops.
-    if(s.playing&&impl->untilStep<=0&&impl->nextStep==0){
+    const int firstStep=s.sequences[s.sequence].firstPlaybackBar(s.songPlaying)*Steps;
+    if(advancing()&&impl->untilStep<=0&&impl->nextStep==firstStep){
         if(s.step>=0&&s.songPlaying){
             const auto& item=s.song[s.songPosition];
             if(++s.songRepeat>=item.repeats){
@@ -1710,9 +1884,10 @@ void Engine::render(float* out){
         }else if(s.step>=0&&s.queuedSequence>=0){
             s.sequence=s.queuedSequence;
             s.queuedSequence=-1;
-            s.viewBar=s.playBar=0;
+            s.viewBar=s.playBar=s.sequences[s.sequence].firstPlaybackBar();
+            impl->nextStep=s.playBar*Steps;
         }
-        if(s.playing&&s.queuedProgram>=0&&s.sequences[s.sequence].program==s.queuedProgram){
+        if(advancing()&&s.queuedProgram>=0&&s.sequences[s.sequence].program==s.queuedProgram){
             impl->activatePreparedProgram();
             s.queuedProgram=-1;
         }
@@ -1724,12 +1899,12 @@ void Engine::render(float* out){
     const auto& activeSequence=s.sequences[s.sequence];
     const auto meter=activeSequence.meter();
     const int stepsPerBar=meter.stepsPerBar();
-    const int tempoBar=s.playing?(impl->untilStep<=0?impl->nextStep/Steps:s.playBar):s.viewBar;
+    const int tempoBar=advancing()?(impl->untilStep<=0?impl->nextStep/Steps:s.playBar):s.viewBar;
     const double tempo=s.tempoAtBar(s.sequence,tempoBar);
     const auto& program=s.programs[s.program];
     const bool clips=program.type==ProgramType::Clip;
     const bool midi=program.type==ProgramType::Midi;
-    const int launchDivision=s.playing&&clips?program.clipLaunchDivision:0;
+    const int launchDivision=advancing()&&clips?program.clipLaunchDivision:0;
     auto launchPad=[&](int pad){
         const int pitch=impl->pendingPitch[pad].exchange(1000);
         if(pitch==1000)return false;
@@ -1761,10 +1936,10 @@ void Engine::render(float* out){
             const double pan=automationValue(automation.pan,absoluteStep,(track.pan+1.)*.5)*2.-1.;
             const bool muted=edit.mute||(continuous&&(track.mute||(clipSolo&&!track.solo)));
             impl->players[p]->projectTempo=tempo;impl->players[p]->setTrackMix(muted?0.:level,std::clamp(pan+edit.pan,-1.,1.));
-            impl->players[p]->pauseRegions(!s.playing);
+            impl->players[p]->pauseRegions(!advancing());
             auto& routed=*impl->routedPlayers[p];
             routed.projectTempo=tempo;
-            routed.pauseRegions(!s.playing);
+            routed.pauseRegions(!advancing());
             const bool muteRouted=track.mute||(anySolo&&!track.solo);
             routed.setTrackMix(muteRouted?0.:level,std::clamp(pan+routed.edit.pan,-1.,1.));
         }
@@ -1775,10 +1950,10 @@ void Engine::render(float* out){
         if(absoluteStep>=0)for(const auto& lane:sequence.effectAutomation)if(lane.pad>=0&&lane.pad<Pads&&lane.slot>=0&&lane.slot<InsertSlots&&lane.parameter>=0&&lane.parameter<InsertParameters){const double held=automationValue(lane.values,absoluteStep,-1.);if(held>=0)desired[lane.pad][lane.slot][lane.parameter]=std::clamp(int(std::lround(held*AutomationResolution)),0,AutomationResolution);}
         for(int pad=0;pad<Pads;++pad)for(int slot=0;slot<InsertSlots;++slot){const int count=insertParameterCount(s.edits[pad].inserts[slot].effect);for(int parameter=0;parameter<count;++parameter){const int requested=desired[pad][slot][parameter];auto& applied=impl->appliedEffectAutomation[pad][slot][parameter];if(requested==applied)continue;const double value=requested==AutomationUnset?s.edits[pad].inserts[slot].parameters[parameter]:requested/double(AutomationResolution);impl->players[pad]->effects->setEffectParameter(slot,parameter,float(value));applied=requested;}}
     };
-    applyTrackMix(s.playing?std::max(0,s.playBar*Steps+std::max(0,s.step)):-1);
-    applyEffectAutomation(s.playing?std::max(0,s.playBar*Steps+std::max(0,s.step)):-1);
+    applyTrackMix(advancing()?std::max(0,s.playBar*Steps+std::max(0,s.step)):-1);
+    applyEffectAutomation(advancing()?std::max(0,s.playBar*Steps+std::max(0,s.step)):-1);
     if(!launchDivision)for(int p=0;p<Pads;++p)launchPad(p);
-    if(s.playing&&impl->untilStep<=0){
+    if(advancing()&&impl->untilStep<=0){
         for(int channel=0;channel<16;++channel)
             for(int note=0;note<128;++note){
                 auto& voice=impl->midiVoices[channel][note];
@@ -1807,7 +1982,7 @@ void Engine::render(float* out){
         if(early)++event.length;
         impl->timedEvents[impl->timedCount++]={event,time,interval/event.ratchet,pad,note};
     };
-    if(s.playing){
+    if(advancing()){
         if(impl->untilStep<=0){
             auto& sequence=s.sequences[s.sequence];const int absolute=impl->nextStep;s.step=absolute%Steps;s.playBar=absolute/Steps;applyTrackMix(absolute);
             if(impl->capture.state==LoopCaptureState::Armed&&absolute%Steps==0)
@@ -1818,6 +1993,14 @@ void Engine::render(float* out){
             const bool early=impl->earlyStep==absolute;
             const double stepSamples=sequenceStepSamples(tempo,sequence,absolute);
             impl->stepDuration=stepSamples;
+            if(metronome.shouldClick(s.metronome.mode)){
+                const int division=s.metronome.division;
+                const int interval=division?std::max(1,meter.denominator*meter.stepsPerBeat()/division):meter.stepsPerBeat();
+                if(s.step%interval==0){
+                    clickOffset=0;
+                    clickAccent=s.step==0;
+                }
+            }
             const int launchInterval=launchDivision==1?stepsPerBar:recordingQuantum(meter,launchDivision);
             const bool launchStep=launchDivision&&s.step%launchInterval==0;
             for(int p=0;p<Pads;++p){
@@ -1839,8 +2022,8 @@ void Engine::render(float* out){
             for(auto* player:impl->routedPlayers)player->advanceMelodyGates();
             for(const auto& region:sequence.audioRegions){
                 if(region.step!=absolute||!eligible(region.pad))continue;
-                const int remaining=(sequence.bars-s.playBar)*stepsPerBar-s.step;
-                impl->triggerAudioRegion(region,std::min(region.length,remaining));
+                const int remaining=(sequence.endPlaybackBar(s.songPlaying)-s.playBar)*stepsPerBar-s.step;
+                if(remaining>0)impl->triggerAudioRegion(region,std::min(region.length,remaining));
             }
             auto visitLanes=[&](int step,auto visit){
                 sequence.forMelodyNotes(step,[&](int note,const StepEvent& event){
@@ -1858,10 +2041,10 @@ void Engine::render(float* out){
                 if(!impl->consumeMelodySuppression(s.sequence,absolute,lane,note))
                     enqueue(track,note,event,std::max(0.,event.timingOffset*stepSamples*.01+impl->untilStep),stepSamples,false);
             });
-            impl->nextStep=nextGridStep(s.playBar,s.step+1,sequence);
+            impl->nextStep=nextGridStep(s.playBar,s.step+1,sequence,s.songPlaying);
             // At a pattern boundary the next sequence/Program can change.
             // Clamp negative offsets on its first step to that boundary.
-            impl->earlyStep=impl->nextStep?impl->nextStep:-1;
+            impl->earlyStep=impl->nextStep!=sequence.firstPlaybackBar(s.songPlaying)*Steps?impl->nextStep:-1;
             if(impl->earlyStep>=0){
                 const int next=impl->earlyStep;
                 const double nextTempo=s.tempoAtBar(s.sequence,next/Steps);
@@ -1947,13 +2130,26 @@ void Engine::render(float* out){
     if(transportWasPlaying&&impl->capture.state==LoopCaptureState::Recording){
         auto& capture=impl->capture;
         const int count=std::min(Block,capture.total-capture.frames);
-        auto destination=impl->captureAudio.begin()+capture.frames*2;
+        auto destination=impl->loopInProgress.audio.begin()+capture.frames*2;
         if(impl->captureOverdub){
+            const auto previous=impl->loopTake.audio.begin()+capture.frames*2;
             for(int i=0;i<count*2;++i)
-                destination[i]=std::clamp(destination[i]+out[i],-MasterCeiling,MasterCeiling);
+                destination[i]=std::clamp(previous[i]+out[i],-MasterCeiling,MasterCeiling);
         }else std::copy_n(out,count*2,destination);
         capture.frames+=count;
         if(capture.frames==capture.total)capture.state=LoopCaptureState::Ready;
+    }
+    if(!impl->offlineRender){
+        if(counting){
+            if(metronome.untilBeat<Block){
+                clickOffset=std::max(0,int(metronome.untilBeat));
+                clickAccent=metronome.beatsRemaining()%meter.numerator==0;
+                metronome.untilBeat+=metronome.beatFrames;
+            }
+            metronome.untilBeat-=Block;
+            metronome.countFrames-=Block;
+        }
+        metronome.mix(out,float(s.metronome.level*s.volume),clickOffset,clickAccent);
     }
     // A deterministic 250 ms peak hold makes short drums readable without
     // leaving an obsolete red peak on screen after a fader was lowered.
@@ -1998,7 +2194,11 @@ bool Engine::save(const std::string& path,std::string& error){
             return insert.effect!=InsertEffect::None;
         });
     });
-    const bool writeTrackExtensions=writeChains||std::any_of(s.sequences.begin(),s.sequences.end(),[](const auto& sequence){
+    const bool hasLoopPoints=std::any_of(s.sequences.begin(),s.sequences.end(),[](const auto& sequence){return sequence.loopEnd!=0;});
+    const bool writePerformanceSettings=hasLoopPoints||!s.metronome.isDefault()||std::any_of(edits.begin(),edits.end(),[](const auto& bank){
+        return std::any_of(bank.begin(),bank.end(),voiceEnvelopeSettings);
+    });
+    const bool writeTrackExtensions=writePerformanceSettings||writeChains||std::any_of(s.sequences.begin(),s.sequences.end(),[](const auto& sequence){
         return sequence.editMelodyTrack>=0||!sequence.trackMelodies.empty();
     });
     const bool extended=writeTrackExtensions||std::any_of(edits.begin(),edits.end(),[](const auto& bank){
@@ -2020,8 +2220,8 @@ bool Engine::save(const std::string& path,std::string& error){
     const bool writeBarTiming=hasBarTiming||writeMidiPrograms;
     const bool writeClipGrids=hasClip||writeBarTiming;
     const bool writeTempos=hasLocalTempo||writeClipGrids;
-    std::ofstream f(std::filesystem::u8path(path));if(!f){error="Impossible d'enregistrer.";return false;}f<<std::setprecision(17)<<"KICKLAB "<<(writeTrackExtensions?28:extended?27:hasQLinks?26:hasAudio?25:hasMidi?24:hasBarTiming?23:hasClip?22:hasLocalTempo?21:hasSwing?20:hasChordSettings?19:keygroupCount?18:hasHarmony?17:16)<<'\n'<<s.tempo<<' '<<s.volume<<' '<<s.group<<' '<<s.selectedTrack<<'\n';
-    f<<"PROGRAMS "<<Programs<<'\n';for(int program=0;program<Programs;++program){const auto& info=s.programs[program];f<<"PROGRAM "<<program<<' '<<info.used<<' '<<int(info.type)<<' '<<std::quoted(info.name)<<' '<<int(info.emptyPadColor)<<' '<<int(info.padOffColor)<<' '<<int(info.padOnColor)<<'\n';for(int p=0;p<Pads;++p){const auto& e=edits[program][p];f<<"PAD "<<p<<' '<<int(e.samplePlay)<<' '<<int(e.layerPlay)<<' '<<e.chokeGroup<<' '<<e.color;writePadSettings(f,e);f<<' '<<e.pan<<' '<<e.mute;if(extended)writeExtendedPadSettings(f,e);f<<'\n';for(int layer=0;layer<PadLayers;++layer){const auto& item=layers[program][p][layer];f<<"LAYER "<<layer<<' '<<std::quoted(item.path)<<' '<<item.velocityStart<<' '<<item.velocityEnd<<' '<<item.reverse<<'\n';}}}
+    std::ofstream f(std::filesystem::u8path(path));if(!f){error="Impossible d'enregistrer.";return false;}f<<std::setprecision(17)<<"KICKLAB "<<(writePerformanceSettings?29:writeTrackExtensions?28:extended?27:hasQLinks?26:hasAudio?25:hasMidi?24:hasBarTiming?23:hasClip?22:hasLocalTempo?21:hasSwing?20:hasChordSettings?19:keygroupCount?18:hasHarmony?17:16)<<'\n'<<s.tempo<<' '<<s.volume<<' '<<s.group<<' '<<s.selectedTrack<<'\n';
+    f<<"PROGRAMS "<<Programs<<'\n';for(int program=0;program<Programs;++program){const auto& info=s.programs[program];f<<"PROGRAM "<<program<<' '<<info.used<<' '<<int(info.type)<<' '<<std::quoted(info.name)<<' '<<int(info.emptyPadColor)<<' '<<int(info.padOffColor)<<' '<<int(info.padOnColor)<<'\n';for(int p=0;p<Pads;++p){const auto& e=edits[program][p];f<<"PAD "<<p<<' '<<int(e.samplePlay)<<' '<<int(e.layerPlay)<<' '<<e.chokeGroup<<' '<<e.color;writePadSettings(f,e);f<<' '<<e.pan<<' '<<e.mute;if(extended)writeExtendedPadSettings(f,e);if(writePerformanceSettings)writeVoiceEnvelopeSettings(f,e);f<<'\n';for(int layer=0;layer<PadLayers;++layer){const auto& item=layers[program][p][layer];f<<"LAYER "<<layer<<' '<<std::quoted(item.path)<<' '<<item.velocityStart<<' '<<item.velocityEnd<<' '<<item.reverse<<'\n';}}}
     if(keygroupCount||hasChordSettings||hasSwing||writeTempos){
         f<<"KEYGROUPS "<<keygroupCount<<'\n';
         for(int program=0;program<Programs;++program){
@@ -2134,6 +2334,11 @@ bool Engine::save(const std::string& path,std::string& error){
             }
         }
     }
+    if(writePerformanceSettings){
+        f<<"METRONOME "<<int(s.metronome.mode)<<' '<<s.metronome.division<<' '<<s.metronome.countInBars<<' '<<s.metronome.level<<'\n';
+        f<<"LOOP_POINTS "<<Sequences<<'\n';
+        for(const auto& sequence:s.sequences)f<<sequence.loopFirst<<' '<<sequence.loopEnd<<'\n';
+    }
     f<<"SONG "<<s.songLength<<'\n';for(int index=0;index<s.songLength;++index)f<<"STEP "<<s.song[index].sequence<<' '<<s.song[index].repeats<<'\n';
     if(!f){error="Erreur d'ecriture.";return false;}return true;
 }
@@ -2145,8 +2350,9 @@ bool Engine::saveKit(const std::string& path,const std::string& sampleRoot,std::
     const auto root=std::filesystem::absolute(std::filesystem::u8path(sampleRoot)).lexically_normal();
     std::ofstream file(std::filesystem::u8path(path),std::ios::trunc);if(!file){error="Impossible d'enregistrer le kit.";return false;}
     const bool clip=programInfo.type==ProgramType::Clip;
-    const bool extended=std::any_of(edits.begin(),edits.end(),extendedPadSettings);
-    file<<std::setprecision(17)<<"KICKKIT "<<(extended?7:clip?6:programInfo.keyZones?5:4)<<'\n';
+    const bool envelopes=std::any_of(edits.begin(),edits.end(),voiceEnvelopeSettings);
+    const bool extended=envelopes||std::any_of(edits.begin(),edits.end(),extendedPadSettings);
+    file<<std::setprecision(17)<<"KICKKIT "<<(envelopes?8:extended?7:clip?6:programInfo.keyZones?5:4)<<'\n';
     if(extended)file<<"TYPE "<<int(programInfo.type)<<' '<<programInfo.keyZones<<'\n';
     file<<"COLOURS "<<int(programInfo.emptyPadColor)<<' '<<int(programInfo.padOffColor)<<' '<<int(programInfo.padOnColor)<<'\n';
     if(programInfo.keyZones){
@@ -2155,7 +2361,7 @@ bool Engine::saveKit(const std::string& path,const std::string& sampleRoot,std::
     }
     if(clip)file<<"CLIPGRID "<<programInfo.clipLaunchDivision<<'\n';
     for(int pad=0;pad<Pads;++pad){
-        const auto& edit=edits[pad];file<<"PAD "<<pad<<' '<<int(edit.samplePlay)<<' '<<int(edit.layerPlay)<<' '<<edit.chokeGroup<<' '<<edit.color;writePadSettings(file,edit);file<<' '<<edit.pan<<' '<<edit.mute;if(extended)writeExtendedPadSettings(file,edit);file<<'\n';
+        const auto& edit=edits[pad];file<<"PAD "<<pad<<' '<<int(edit.samplePlay)<<' '<<int(edit.layerPlay)<<' '<<edit.chokeGroup<<' '<<edit.color;writePadSettings(file,edit);file<<' '<<edit.pan<<' '<<edit.mute;if(extended)writeExtendedPadSettings(file,edit);if(envelopes)writeVoiceEnvelopeSettings(file,edit);file<<'\n';
         for(int layer=0;layer<PadLayers;++layer){char location='E';std::string stored;const auto& source=layers[pad][layer];if(!source.path.empty()){const auto absolute=std::filesystem::absolute(std::filesystem::u8path(source.path)).lexically_normal();const auto relative=absolute.lexically_relative(root);if(safeRelativePath(relative)){location='R';stored=relative.generic_u8string();}else{location='A';stored=absolute.u8string();}}file<<"LAYER "<<layer<<' '<<location<<' '<<std::quoted(stored)<<' '<<source.velocityStart<<' '<<source.velocityEnd<<' '<<source.reverse<<'\n';}
     }
     if(!file){error="Erreur d'ecriture du kit.";return false;}return true;
@@ -2163,10 +2369,10 @@ bool Engine::saveKit(const std::string& path,const std::string& sampleRoot,std::
 bool Engine::openKit(const std::string& path,const std::string& sampleRoot,std::string& error){
     std::ifstream file(std::filesystem::u8path(path),std::ios::ate);
     if(!file||file.tellg()>512*1024){error="Kit introuvable ou trop volumineux.";return false;}file.seekg(0);
-    std::string tag;int version=0;if(!(file>>tag>>version)||tag!="KICKKIT"||(version<1||version>7)){error="Fichier KICKKIT invalide.";return false;}
+    std::string tag;int version=0;if(!(file>>tag>>version)||tag!="KICKKIT"||(version<1||version>8)){error="Fichier KICKKIT invalide.";return false;}
     int kitType=version==6?int(ProgramType::Clip):version==5?int(ProgramType::Keygroup):int(ProgramType::Drum);
     bool keyZones=version==5;
-    if(version==7&&(!(file>>tag>>kitType>>keyZones)||tag!="TYPE"||kitType<0||
+    if(version>=7&&(!(file>>tag>>kitType>>keyZones)||tag!="TYPE"||kitType<0||
        kitType>int(ProgramType::Audio)||kitType==int(ProgramType::Midi)||(keyZones&&kitType!=int(ProgramType::Keygroup)))){
         error="Type de KICKKIT invalide.";return false;
     }
@@ -2190,7 +2396,7 @@ bool Engine::openKit(const std::string& path,const std::string& sampleRoot,std::
     for(int expected=0;expected<Pads;++expected){
         int pad=-1;if(!(file>>tag>>pad)||tag!="PAD"||pad!=expected){error="Liste de pads KICKKIT invalide.";return false;}
         if(version==1){char location=0;std::string stored;if(!(file>>location>>std::quoted(stored))||(location!='E'&&location!='R'&&location!='A')){error="Chemin KICKKIT invalide.";return false;}if(location=='R'){const auto relative=std::filesystem::u8path(stored);if(!safeRelativePath(relative)){error="Chemin relatif KICKKIT invalide.";return false;}paths[pad][0]=(root/relative).lexically_normal().u8string();}else if(location=='A'){const auto absolute=std::filesystem::u8path(stored);if(!absolute.is_absolute()){error="Chemin absolu KICKKIT invalide.";return false;}paths[pad][0]=absolute.lexically_normal().u8string();}else if(!stored.empty()){error="Pad vide KICKKIT invalide.";return false;}if(!readPadSettings(file,edits[pad],error)){error="Pad "+std::to_string(pad+1)+" : "+error;return false;}}
-        else{int samplePlay=0,layerPlay=0;if(!(file>>samplePlay>>layerPlay>>edits[pad].chokeGroup>>edits[pad].color)||samplePlay<0||samplePlay>2||layerPlay<0||layerPlay>2||edits[pad].chokeGroup< -1||edits[pad].chokeGroup>15||edits[pad].color<0||edits[pad].color>=PadColors){error="Comportement de pad invalide.";return false;}edits[pad].samplePlay=SamplePlayType(samplePlay);edits[pad].layerPlay=LayerPlayType(layerPlay);if(!readPadSettings(file,edits[pad],error)){error="Pad "+std::to_string(pad+1)+" : "+error;return false;}if(version>=3&&(!(file>>edits[pad].pan>>edits[pad].mute)||!std::isfinite(edits[pad].pan)||edits[pad].pan< -1||edits[pad].pan>1)){error="Mixage de pad KICKKIT invalide.";return false;}if(version==7&&!readExtendedPadSettings(file,edits[pad])){error="Warp ou modulation de kit invalide.";return false;}for(int expectedLayer=0;expectedLayer<PadLayers;++expectedLayer){int layer=-1,start=1,end=127;bool backwards=false;char location=0;std::string stored;if(!(file>>tag>>layer>>location>>std::quoted(stored)>>start>>end>>backwards)||tag!="LAYER"||layer!=expectedLayer||(location!='E'&&location!='R'&&location!='A')||start<1||end>127||start>end){error="Couche KICKKIT invalide.";return false;}velocityStart[pad][layer]=start;velocityEnd[pad][layer]=end;reverse[pad][layer]=backwards;if(location=='R'){const auto relative=std::filesystem::u8path(stored);if(!safeRelativePath(relative)){error="Chemin relatif KICKKIT invalide.";return false;}paths[pad][layer]=(root/relative).lexically_normal().u8string();}else if(location=='A'){const auto absolute=std::filesystem::u8path(stored);if(!absolute.is_absolute()){error="Chemin absolu KICKKIT invalide.";return false;}paths[pad][layer]=absolute.lexically_normal().u8string();}else if(!stored.empty()){error="Couche vide KICKKIT invalide.";return false;}}}
+        else{int samplePlay=0,layerPlay=0;if(!(file>>samplePlay>>layerPlay>>edits[pad].chokeGroup>>edits[pad].color)||samplePlay<0||samplePlay>2||layerPlay<0||layerPlay>2||edits[pad].chokeGroup< -1||edits[pad].chokeGroup>15||edits[pad].color<0||edits[pad].color>=PadColors){error="Comportement de pad invalide.";return false;}edits[pad].samplePlay=SamplePlayType(samplePlay);edits[pad].layerPlay=LayerPlayType(layerPlay);if(!readPadSettings(file,edits[pad],error)){error="Pad "+std::to_string(pad+1)+" : "+error;return false;}if(version>=3&&(!(file>>edits[pad].pan>>edits[pad].mute)||!std::isfinite(edits[pad].pan)||edits[pad].pan< -1||edits[pad].pan>1)){error="Mixage de pad KICKKIT invalide.";return false;}if(version>=7&&!readExtendedPadSettings(file,edits[pad])){error="Warp ou modulation de kit invalide.";return false;}if(version>=8&&!readVoiceEnvelopeSettings(file,edits[pad])){error="Enveloppe de kit invalide.";return false;}for(int expectedLayer=0;expectedLayer<PadLayers;++expectedLayer){int layer=-1,start=1,end=127;bool backwards=false;char location=0;std::string stored;if(!(file>>tag>>layer>>location>>std::quoted(stored)>>start>>end>>backwards)||tag!="LAYER"||layer!=expectedLayer||(location!='E'&&location!='R'&&location!='A')||start<1||end>127||start>end){error="Couche KICKKIT invalide.";return false;}velocityStart[pad][layer]=start;velocityEnd[pad][layer]=end;reverse[pad][layer]=backwards;if(location=='R'){const auto relative=std::filesystem::u8path(stored);if(!safeRelativePath(relative)){error="Chemin relatif KICKKIT invalide.";return false;}paths[pad][layer]=(root/relative).lexically_normal().u8string();}else if(location=='A'){const auto absolute=std::filesystem::u8path(stored);if(!absolute.is_absolute()){error="Chemin absolu KICKKIT invalide.";return false;}paths[pad][layer]=absolute.lexically_normal().u8string();}else if(!stored.empty()){error="Couche vide KICKKIT invalide.";return false;}}}
     }
     std::array<Impl::BankPad,Pads> parsed;
     for(int pad=0;pad<Pads;++pad){auto& destination=parsed[pad];destination.edit=edits[pad];destination.zone=zones[pad];for(int layer=0;layer<PadLayers;++layer){auto& item=destination.layers[layer];item.path=library.resolve(paths[pad][layer]);item.velocityStart=velocityStart[pad][layer];item.velocityEnd=velocityEnd[pad][layer];item.reverse=reverse[pad][layer];if(item.path.empty())continue;try{item.file=decode(item.path);item.loaded=true;item.name=std::filesystem::u8path(item.path).stem().u8string();item.duration=double(item.file->getNumSamplesPerChannel())/Rate;item.waveform.assign(320,0.f);const auto& audio=item.file->samples[0];for(size_t sample=0;sample<audio.size();++sample){const size_t point=std::min<size_t>(319,sample*320/audio.size());item.waveform[point]=std::max(item.waveform[point],std::abs(audio[sample]));}}catch(const std::exception& exception){error="Kit non charge, pad "+std::to_string(pad+1)+", couche "+std::to_string(layer+1)+" : "+exception.what();return false;}}}
@@ -2222,7 +2428,8 @@ bool Engine::exportWav(const std::string& path,std::string& error,bool song){
     const auto before=snapshot();
     const auto sequenceFrames=[&](int sequence){
         double frames=0;
-        for(int bar=0;bar<before.sequences[sequence].bars;++bar)frames+=before.barFrames(sequence,bar);
+        const auto& pattern=before.sequences[sequence];
+        for(int bar=pattern.firstPlaybackBar(song);bar<pattern.endPlaybackBar(song);++bar)frames+=before.barFrames(sequence,bar);
         return frames;
     };
     double length=sequenceFrames(before.sequence);
@@ -2290,7 +2497,7 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
     std::string tag;int version;Snapshot s;
     for(int index=0;index<Programs;++index){s.programs[index].name=index<Groups?"Drum Program "+std::string(1,char('A'+index)):"Program "+std::to_string(index+1);s.programs[index].used=index<Groups;}
     for(int index=0;index<Sequences;++index){s.sequences[index].name="Sequence "+std::to_string(index+1);s.sequences[index].program=index<Groups?index:0;}
-    if(!(f>>tag>>version>>s.tempo>>s.volume)||tag!="KICKLAB"||(version<1||version>28)||!std::isfinite(s.tempo)||!std::isfinite(s.volume)||s.tempo<40||s.tempo>240||s.volume<0||s.volume>1){error="Projet KICKLAB invalide.";return false;}
+    if(!(f>>tag>>version>>s.tempo>>s.volume)||tag!="KICKLAB"||(version<1||version>29)||!std::isfinite(s.tempo)||!std::isfinite(s.volume)||s.tempo<40||s.tempo>240||s.volume<0||s.volume>1){error="Projet KICKLAB invalide.";return false;}
     std::array<std::array<std::array<std::string,PadLayers>,Pads>,Programs> bankPaths{};std::array<std::array<PadEdit,Pads>,Programs> bankEdits{};
     std::array<std::array<std::array<int,PadLayers>,Pads>,Programs> velocityStart{},velocityEnd{};std::array<std::array<std::array<bool,PadLayers>,Pads>,Programs> reverse{};
     for(auto& program:velocityStart)for(auto& pad:program)pad.fill(1);for(auto& program:velocityEnd)for(auto& pad:program)pad.fill(127);
@@ -2299,7 +2506,7 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
         if(!(f>>s.group>>s.selectedTrack)||s.group<0||s.group>=Groups||s.selectedTrack<0||s.selectedTrack>=Pads){error="État actif invalide.";return false;}
         int programCount=0;if(!(f>>tag>>programCount)||tag!="PROGRAMS"||programCount!=Programs){error="Liste de Programs invalide.";return false;}
         for(int program=0;program<Programs;++program){int parsed=-1,type=0;bool used=false;if(!(f>>tag>>parsed>>used>>type>>std::quoted(s.programs[program].name))||tag!="PROGRAM"||parsed!=program||type<0||type>int(maximumProgramType)||s.programs[program].name.size()>64){error="Program invalide.";return false;}s.programs[program].used=used;s.programs[program].type=ProgramType(type);if(version>=14){int empty=0,off=0,on=0;if(!(f>>empty>>off>>on)||empty<0||empty>1||off<0||off>1||on<0||on>2){error="Modes de couleur de Program invalides.";return false;}s.programs[program].emptyPadColor=EmptyPadColorMode(empty);s.programs[program].padOffColor=PadOffColorMode(off);s.programs[program].padOnColor=PadOnColorMode(on);}
-            for(int p=0;p<Pads;++p){int parsedPad=-1;if(!(f>>tag>>parsedPad)||tag!="PAD"||parsedPad!=p){error="Pad de Program invalide.";return false;}auto& edit=bankEdits[program][p];if(version==10){if(!(f>>std::quoted(bankPaths[program][p][0]))){error="Chemin de pad invalide.";return false;}}else{int samplePlay=0,layerPlay=0;if(!(f>>samplePlay>>layerPlay>>edit.chokeGroup>>edit.color)||samplePlay<0||samplePlay>2||layerPlay<0||layerPlay>2||edit.chokeGroup< -1||edit.chokeGroup>15||edit.color<0||edit.color>=PadColors){error="Comportement de pad invalide.";return false;}edit.samplePlay=SamplePlayType(samplePlay);edit.layerPlay=LayerPlayType(layerPlay);}if(!readPadSettings(f,edit,error)){error="Program "+std::to_string(program+1)+", pad "+std::to_string(p+1)+" : "+error;return false;}if(version>=13&&(!(f>>edit.pan>>edit.mute)||!std::isfinite(edit.pan)||edit.pan< -1||edit.pan>1)){error="Mixage de pad de Program invalide.";return false;}if(version>=27&&!readExtendedPadSettings(f,edit)){error="Warp ou modulation de pad invalide.";return false;}if(version>=11)for(int expectedLayer=0;expectedLayer<PadLayers;++expectedLayer){int layer=-1,start=1,end=127;bool backwards=false;std::string layerPath;if(!(f>>tag>>layer>>std::quoted(layerPath)>>start>>end>>backwards)||tag!="LAYER"||layer!=expectedLayer||start<1||end>127||start>end){error="Couche de Program invalide.";return false;}bankPaths[program][p][layer]=std::move(layerPath);velocityStart[program][p][layer]=start;velocityEnd[program][p][layer]=end;reverse[program][p][layer]=backwards;}}
+            for(int p=0;p<Pads;++p){int parsedPad=-1;if(!(f>>tag>>parsedPad)||tag!="PAD"||parsedPad!=p){error="Pad de Program invalide.";return false;}auto& edit=bankEdits[program][p];if(version==10){if(!(f>>std::quoted(bankPaths[program][p][0]))){error="Chemin de pad invalide.";return false;}}else{int samplePlay=0,layerPlay=0;if(!(f>>samplePlay>>layerPlay>>edit.chokeGroup>>edit.color)||samplePlay<0||samplePlay>2||layerPlay<0||layerPlay>2||edit.chokeGroup< -1||edit.chokeGroup>15||edit.color<0||edit.color>=PadColors){error="Comportement de pad invalide.";return false;}edit.samplePlay=SamplePlayType(samplePlay);edit.layerPlay=LayerPlayType(layerPlay);}if(!readPadSettings(f,edit,error)){error="Program "+std::to_string(program+1)+", pad "+std::to_string(p+1)+" : "+error;return false;}if(version>=13&&(!(f>>edit.pan>>edit.mute)||!std::isfinite(edit.pan)||edit.pan< -1||edit.pan>1)){error="Mixage de pad de Program invalide.";return false;}if(version>=27&&!readExtendedPadSettings(f,edit)){error="Warp ou modulation de pad invalide.";return false;}if(version>=29&&!readVoiceEnvelopeSettings(f,edit)){error="Enveloppe de pad invalide.";return false;}if(version>=11)for(int expectedLayer=0;expectedLayer<PadLayers;++expectedLayer){int layer=-1,start=1,end=127;bool backwards=false;std::string layerPath;if(!(f>>tag>>layer>>std::quoted(layerPath)>>start>>end>>backwards)||tag!="LAYER"||layer!=expectedLayer||start<1||end>127||start>end){error="Couche de Program invalide.";return false;}bankPaths[program][p][layer]=std::move(layerPath);velocityStart[program][p][layer]=start;velocityEnd[program][p][layer]=end;reverse[program][p][layer]=backwards;}}
         }
     }else if(version>=6){if(!(f>>s.group)||s.group<0||s.group>=Groups){error="Groupe actif invalide.";return false;}if(version>=7&&(!(f>>s.selectedTrack)||s.selectedTrack<0||s.selectedTrack>=Pads)){error="Piste sélectionnée invalide.";return false;}
         for(int group=0;group<Groups;++group){int parsedGroup=-1;if(!(f>>tag>>parsedGroup)||tag!="GROUP"||parsedGroup!=group){error="Banque de pads invalide.";return false;}for(int p=0;p<Pads;++p){int parsedPad=-1;if(!(f>>tag>>parsedPad>>std::quoted(bankPaths[group][p][0]))||tag!="PAD"||parsedPad!=p){error="Pad de banque invalide.";return false;}auto& e=bankEdits[group][p];if(!(f>>e.start>>e.end>>e.gain>>e.semitones>>e.fadeMs>>e.attack>>e.decay>>e.sustain>>e.release)){error="Reglages du pad invalides.";return false;}if(version>=9){if(!(f>>e.loopSync>>e.sourceBpm)){error="Synchronisation du pad invalide.";return false;}}if(!(f>>e.insertsBypass)){error="Reglages du pad invalides.";return false;}for(auto& insert:e.inserts){int effect=0,count=0;bool bypass=false;if(!(f>>effect>>bypass>>count)||effect<int(InsertEffect::None)||effect>=int(InsertEffect::Count)||count<0||count>InsertParameters||count!=insertParameterCount(InsertEffect(effect))){error="Insert invalide.";return false;}InsertState parsed;parsed.effect=InsertEffect(effect);parsed.bypass=bypass;for(int parameter=0;parameter<count;++parameter){if(!(f>>parsed.parameters[parameter])||!std::isfinite(parsed.parameters[parameter])||parsed.parameters[parameter]<0||parsed.parameters[parameter]>1){error="Parametre d'insert invalide.";return false;}}insert=parsed;}const double values[]={e.start,e.end,e.gain,e.semitones,e.fadeMs,e.attack,e.decay,e.sustain,e.release,e.sourceBpm};for(double value:values)if(!std::isfinite(value)){error="Reglages non finis.";return false;}if(e.start<0||e.end>1||e.end-e.start<.000999||e.gain<0||e.gain>2||e.semitones< -24||e.semitones>24||e.fadeMs<0||e.fadeMs>20||e.attack<0||e.attack>1||e.decay<0||e.decay>1||e.sustain<0||e.sustain>1||e.release<0||e.release>1||e.sourceBpm<40||e.sourceBpm>240){error="Reglages hors limites.";return false;}}}
@@ -2533,6 +2740,27 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
                 }
             }
         }
+        if(version>=29){
+            auto& met=s.metronome;
+            int mode=0;
+            if(!(f>>tag>>mode>>met.division>>met.countInBars>>met.level)||tag!="METRONOME"||
+               mode<0||mode>int(MetronomeMode::Both)||
+               (met.division!=0&&met.division!=2&&met.division!=4&&met.division!=8&&met.division!=16)||
+               met.countInBars<0||met.countInBars>2||!std::isfinite(met.level)||met.level<0||met.level>1){
+                error="Métronome invalide.";
+                return false;
+            }
+            met.mode=MetronomeMode(mode);
+            int count=0;
+            if(!(f>>tag>>count)||tag!="LOOP_POINTS"||count!=Sequences){error="Points de boucle manquants.";return false;}
+            for(auto& sequence:s.sequences)
+                if(!(f>>sequence.loopFirst>>sequence.loopEnd)||sequence.loopFirst<0||
+                   (sequence.loopEnd==0?sequence.loopFirst!=0:
+                   (sequence.loopFirst>=sequence.loopEnd||sequence.loopEnd>sequence.bars))){
+                    error="Points de boucle invalides.";
+                    return false;
+                }
+        }
         s.viewBar=std::clamp(view,0,s.sequences[s.sequence].bars-1);if(!(f>>tag>>s.songLength)||tag!="SONG"||s.songLength<0||s.songLength>MaxSongSteps){error="Arrangement Song invalide.";return false;}for(int index=0;index<s.songLength;++index){if(!(f>>tag>>s.song[index].sequence>>s.song[index].repeats)||tag!="STEP"||s.song[index].sequence<0||s.song[index].sequence>=Sequences||s.song[index].repeats<1||s.song[index].repeats>128){error="Etape Song invalide.";return false;}}
     }
     s.queuedSequence=-1;s.queuedProgram=-1;s.queuedGroup=-1;s.songPlaying=false;s.songPosition=-1;s.songRepeat=0;s.step=-1;s.playBar=0;s.program=s.sequences[s.sequence].program;
@@ -2557,7 +2785,7 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
          impl->returns[bus].tail=0;
      }
      for(int track=0;track<Pads;++track)impl->resetRoutedVoice(track);
-     impl->stopMidiVoices();impl->banks=std::move(parsedBanks);std::swap(impl->state,s);impl->untilStep=0;impl->nextStep=0;impl->timedCount=0;impl->earlyStep=-1;
+     impl->stopMidiVoices();impl->banks=std::move(parsedBanks);std::swap(impl->state,s);impl->resetLoopCapture();impl->metronome.reset();impl->metronome.recordArmed=false;impl->untilStep=0;impl->nextStep=0;impl->timedCount=0;impl->earlyStep=-1;
      impl->heldMelody={};impl->recordingSequence=-1;impl->resetArpeggio();}
     // Retired clips and metadata are destroyed here, on the loading thread.
 

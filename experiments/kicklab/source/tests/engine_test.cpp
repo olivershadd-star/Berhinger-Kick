@@ -1082,7 +1082,7 @@ void testSamplingAndSong(const std::filesystem::path& directory){
           "the recorded loop has no audio");
     check(engine.armLoopCapture(1,true,error),error.c_str());
     engine.cancelLoopCapture();
-    check(engine.loopCaptureInfo().state==LoopCaptureState::Empty,"loop cancel left capture armed");
+    check(engine.loopCaptureInfo().state==LoopCaptureState::Ready,"loop cancel discarded the previous take");
     engine.stop();
     engine.addSongStep(0,2);
     engine.addSongStep(1,1);
@@ -1329,6 +1329,190 @@ void testIndependentMelodyTracks(const std::filesystem::path& directory){
           "notes with the same pitch shared a record gate or velocity");
 }
 
+void testVoiceEnvelopes(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto source=(directory/"envelope.wav").u8string();
+    wav(source,Rate,1,Rate,440,8000);
+    check(engine.load(0,source,error),error.c_str());
+    auto edit=engine.snapshot().edits[0];
+    edit.fadeMs=0;
+    const auto render=[&]{
+        engine.stop();
+        engine.setEdit(0,edit);
+        engine.trigger(0);
+        std::vector<float> signal;
+        std::array<float,Block*2> block{};
+        for(int i=0;i<Rate/Block;++i){
+            engine.render(block.data());
+            for(int n=0;n<Block;++n)signal.push_back(block[2*n]);
+        }
+        return signal;
+    };
+    const auto energy=[](const auto& signal,int first,int end){
+        double sum=0;
+        for(int i=first;i<end;++i)sum+=signal[i]*signal[i];
+        return sum;
+    };
+    edit.hold=.4;
+    edit.decay=.1;
+    edit.sustain=.02;
+    const auto held=render();
+    check(energy(held,8000,16000)>100*energy(held,22000,30000),
+          "the amplitude hold did not postpone the decay");
+
+    edit.hold=edit.decay=0;
+    edit.sustain=1;
+    edit.pitchDepth=12;
+    edit.pitchEnvelope={0,.5,0,0,.1};
+    const auto pitched=render();
+    int crossings=0;
+    for(int i=1;i<9600;++i)if(pitched[i-1]<=0&&pitched[i]>0)++crossings;
+    check(crossings>=175&&crossings<=177,"the pitch envelope did not sweep the voice by an octave");
+
+    edit.pitchDepth=0;
+    edit.voiceFilter=VoiceFilter::LowPass;
+    edit.cutoffHz=70;
+    edit.filterDepth=1;
+    edit.filterEnvelope={0,.4,.06,0,.1};
+    const auto filtered=render();
+    check(energy(filtered,2000,6000)>20*energy(filtered,23000,27000),
+          "the filter envelope did not close the low-pass after its hold");
+    for(float sample:filtered)check(std::isfinite(sample),"envelope filter produced an invalid sample");
+
+    const auto project=(directory/"envelopes.kicklab").u8string();
+    const auto kit=(directory/"envelopes.kickkit").u8string();
+    check(engine.save(project,error)&&engine.saveKit(kit,directory.u8string(),error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    check(engine.snapshot().edits[0].filterEnvelope.hold==.4,"project lost the filter envelope");
+    engine.resetProject();
+    check(engine.openKit(kit,directory.u8string(),error),error.c_str());
+    const auto restored=engine.snapshot().edits[0];
+    check(restored.voiceFilter==VoiceFilter::LowPass&&restored.cutoffHz==70&&restored.filterDepth==1,
+          "kit lost the pad filter settings");
+}
+
+void testMetronome(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    engine.setTimeSignature(1); // 2/4
+    engine.setMetronome({MetronomeMode::Both,0,1,.6});
+    engine.setRecordArmed(true);
+    engine.setPlaying(true);
+    check(engine.snapshot().countInBeats==2,"count-in did not follow the time signature");
+    std::array<float,Block*2> block{};
+    const auto sounded=[&]{return std::any_of(block.begin(),block.end(),[](float sample){return std::abs(sample)>.005f;});};
+    engine.render(block.data());
+    check(sounded()&&engine.snapshot().step<0,"count-in click or pre-roll transport state is incorrect");
+    check(!engine.recordHit(0,-1,16),"recording inserted a note during count-in");
+    for(int n=Block;n<Rate;n+=Block)engine.render(block.data());
+    check(engine.snapshot().step<0&&engine.snapshot().countInBeats==0,"count-in length was incorrect");
+    engine.render(block.data());
+    check(sounded()&&engine.snapshot().step==0,"recording did not start at the first bar after count-in");
+    check(engine.recordHit(0,-1,16),"recording remained blocked after count-in");
+    engine.stop();
+    engine.setRecordArmed(false);
+    const auto project=(directory/"metronome.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    const auto settings=engine.snapshot().metronome;
+    check(settings.mode==MetronomeMode::Both&&settings.level==.6&&settings.countInBars==1,
+          "project did not restore metronome settings");
+    const auto wavPath=directory/"silent-metronome-export.wav";
+    check(engine.exportCurrentPatternWav(wavPath.u8string(),error),error.c_str());
+    std::ifstream file(wavPath,std::ios::binary);
+    file.seekg(44);
+    const std::vector<char> pcm(std::istreambuf_iterator<char>(file),{});
+    check(!pcm.empty()&&std::all_of(pcm.begin(),pcm.end(),[](char sample){return sample==0;}),
+          "monitoring click leaked into WAV export");
+}
+
+void testLoopHistory(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto source=(directory/"looper-history-source.wav").u8string();
+    wav(source,Rate,1,4096,440,6000);
+    check(engine.load(0,source,error),error.c_str());
+    engine.setTimeSignature(1);
+    engine.toggle(0,0);
+    const auto capture=[&](bool overdub){
+        engine.stop();
+        check(engine.armLoopCapture(1,overdub,error),error.c_str());
+        engine.setPlaying(true);
+        std::array<float,Block*2> samples{};
+        for(int frame=0;frame<Rate;frame+=Block)engine.render(samples.data());
+        check(engine.loopCaptureInfo().state==LoopCaptureState::Ready,"loop did not finish");
+        return engine.saveLoopCapture((directory/"loop-history").u8string(),false,error);
+    };
+    const auto read=[](const std::string& path){
+        std::ifstream file(std::filesystem::u8path(path),std::ios::binary);
+        check(bool(file),"failed to read the saved take");
+        return std::vector<char>(std::istreambuf_iterator<char>(file),{});
+    };
+    const auto original=read(capture(false));
+    const auto overdub=read(capture(true));
+    check(original!=overdub,"overdub did not add to the first take");
+    check(engine.stepLoopHistory(false)&&engine.loopCaptureInfo().canRedo,"could not undo overdub");
+    check(read(engine.saveLoopCapture((directory/"loop-history").u8string(),false,error))==original,
+          "undo did not restore the first take");
+    check(engine.stepLoopHistory(true),"could not redo overdub");
+    check(read(engine.saveLoopCapture((directory/"loop-history").u8string(),false,error))==overdub,
+          "redo did not restore the overdub");
+    engine.stop();
+    check(engine.armLoopCapture(1,true,error),error.c_str());
+    engine.setPlaying(true);
+    std::array<float,Block*2> block{};
+    engine.render(block.data());
+    engine.cancelLoopCapture();
+    check(read(engine.saveLoopCapture((directory/"loop-history").u8string(),false,error))==overdub,
+          "cancelling an incomplete overdub modified the previous take");
+    engine.stop();
+    check(engine.armLoopCapture(MaxCaptureBars,false,error),error.c_str());
+    check(engine.loopCaptureInfo().total==Rate*MaxCaptureBars,"the looper did not accept sixteen measures");
+    engine.clearLoopCapture();
+    check(engine.loopCaptureInfo().state==LoopCaptureState::Empty&&!engine.loopCaptureInfo().canUndo,
+          "clearing looper did not clear capture history");
+}
+
+void testPatternLoopPoints(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    engine.setSequenceBars(4);
+    engine.setSequenceLoop(1,3);
+    engine.selectSequence(1);
+    engine.setSequenceBars(4);
+    engine.setSequenceLoop(3,4);
+    engine.selectSequence(0);
+    engine.setPlaying(true);
+    std::array<float,Block*2> block{};
+    engine.render(block.data());
+    check(engine.snapshot().playBar==1&&engine.snapshot().step==0,"loop did not start at its first measure");
+    engine.queueSequence(1);
+    for(int frames=Block;frames<4*Rate+Block;frames+=Block)engine.render(block.data());
+    const auto transitioned=engine.snapshot();
+    check(transitioned.playing&&transitioned.sequence==1&&transitioned.playBar==3,
+          "queued pattern did not start at its own loop boundary");
+    engine.stop();
+    engine.selectSequence(0);
+
+    const auto project=(directory/"loop-points.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    const auto state=engine.snapshot();
+    check(state.sequences[0].firstPlaybackBar()==1&&state.sequences[0].endPlaybackBar()==3,
+          "project did not restore the loop points");
+    const auto wavPath=directory/"loop-area.wav";
+    check(engine.exportCurrentPatternWav(wavPath.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(wavPath)==44+4ull*Rate*6,"WAV did not render the loop range");
+    engine.addSongStep(0,1);
+    const auto arrangement=directory/"whole-pattern-in-song.wav";
+    check(engine.exportSongWav(arrangement.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(arrangement)==44+8ull*Rate*6,"Song ignored the full pattern length");
+}
+
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -1368,6 +1552,10 @@ int main(int argc,char**argv){try{
     testMicroTimingAndWarp(dir);
     testTrackRoutingAndReturns(dir);
     testIndependentMelodyTracks(dir);
+    testVoiceEnvelopes(dir);
+    testMetronome(dir);
+    testLoopHistory(dir);
+    testPatternLoopPoints(dir);
     testMelodicRecording(dir);
     testPolyphonicMelody(dir);
     testKeygroups(dir);

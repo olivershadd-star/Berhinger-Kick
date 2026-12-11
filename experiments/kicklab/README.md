@@ -4,7 +4,7 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
-**1.5.0 preview** ajoute jusqu’à seize pistes mélodiques polyphoniques par pattern et quatre inserts par retour. Les commandes se trouvent dans **Shift + Scene**. [Mode d’emploi de KICK 1.5.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.5.0-preview/KICK-1.5.0-Mode-emploi-FR.pdf)
+**1.6.0 preview** ajoute les enveloppes de voix dans **MOD**, le métronome avec décompte sur **Shift + TAP**, les bornes de boucle sur **Shift + PATTERN** et l’historique des prises du Looper jusqu’à seize mesures. [Mode d’emploi de KICK 1.6.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.6.0-preview/KICK-1.6.0-Mode-emploi-FR.pdf)
 
 **1.4.0 preview** ajoute les décalages d’Events, le Warp, le LFO des voix, les Programs assignables aux pistes et les retours FX. Le catalogue passe à 200 effets. [Mode d’emploi de KICK 1.4.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.4.0-preview/KICK-1.4.0-Mode-emploi-FR.pdf)
 

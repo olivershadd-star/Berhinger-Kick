@@ -17,6 +17,7 @@ constexpr int Sequences=16, MaxBars=4, MaxSequenceSteps=Steps*MaxBars, MaxSongSt
 constexpr int AutomationUnset=-1, AutomationResolution=1000, MaxEffectAutomationLanes=32;
 constexpr int TimingOffsetLimit=50; // Percent of the adjacent grid interval.
 constexpr int SendBuses=4;
+constexpr int MaxCaptureBars=16;
 enum class ProgramType { Drum=0, Keygroup=1, Clip=2, Midi=3, Audio=4 };
 enum class EmptyPadColorMode { Off=0, Dim=1 };
 enum class PadOffColorMode { Off=0, Dim=1 };
@@ -102,6 +103,10 @@ struct InsertEffectInfo {
 inline constexpr std::size_t InsertEffectCount=static_cast<int>(InsertEffect::Count)-1;
 const std::array<InsertEffectInfo,InsertEffectCount>& insertEffectCatalog();
 InsertState defaultInsertState(InsertEffect effect);
+struct EnvelopeSettings {
+    double attack=0, hold=0, decay=.25, sustain=0, release=.1;
+};
+enum class VoiceFilter { Off, LowPass, HighPass, BandPass };
 struct PadEdit {
     double start=0, end=1, gain=1, semitones=0, fadeMs=2;
     // Program-level mixer values. These belong to the pad sound, independently
@@ -109,6 +114,11 @@ struct PadEdit {
     double pan=0;
     bool mute=false;
     double attack=0, decay=0, sustain=1, release=0;
+    double hold=0;
+    EnvelopeSettings pitchEnvelope,filterEnvelope;
+    double pitchDepth=0,filterDepth=0;
+    VoiceFilter voiceFilter=VoiceFilter::Off;
+    double cutoffHz=8000,resonance=0;
     // Loop Sync changes playback speed so a loop recorded at sourceBpm follows
     // the project tempo. It remains opt-in for ordinary one-shots.
     bool loopSync=false;
@@ -159,9 +169,18 @@ struct LiveMelodyNote {
 };
 enum class TrackAutomationParameter { Level=0, Pan=1 };
 enum class LoopCaptureState { Empty, Armed, Recording, Ready };
+enum class MetronomeMode { Off, Play, Record, Both };
+struct MetronomeSettings {
+    MetronomeMode mode=MetronomeMode::Off;
+    int division=0; // 0 follows the beat in the current time signature.
+    int countInBars=0;
+    double level=.35;
+    bool isDefault()const{return mode==MetronomeMode::Off&&division==0&&countInBars==0&&level==.35;}
+};
 struct LoopCaptureInfo {
     LoopCaptureState state=LoopCaptureState::Empty;
     int frames=0, total=0;
+    bool canUndo=false,canRedo=false;
 };
 enum class SampleEditAction {
     KeepRegion, Reverse, FadeIn, FadeOut, DeleteRegion, Silence, Normalize,
@@ -284,6 +303,7 @@ struct SequenceData : MelodyLane {
     // independently reusable Program referenced here.
     int program=0;
     int bars=1;
+    int loopFirst=0,loopEnd=0; // 0 end means the whole pattern. Otherwise end is exclusive.
     int swing=50;
     double localTempo=0; // zero follows the project tempo
     int signature=0;
@@ -306,6 +326,8 @@ struct SequenceData : MelodyLane {
         for(int track=0;track<Pads;++track){tracks[track].name="Track "+std::to_string(track+1);tracks[track].sourcePad=track;}
     }
     TimeSignature meter()const { return TimeSignatures[signature]; }
+    int firstPlaybackBar(bool song=false)const{return !song&&loopEnd?loopFirst:0;}
+    int endPlaybackBar(bool song=false)const{return !song&&loopEnd?loopEnd:bars;}
     bool activeStep(int step)const {
         return step>=0&&step<bars*Steps&&step%Steps<meter().stepsPerBar();
     }
@@ -345,6 +367,8 @@ struct Snapshot {
     std::array<SequenceData,Sequences> sequences{};
     std::array<ProgramInfo,Programs> programs{};
     std::array<SendReturn,SendBuses> returns{};
+    MetronomeSettings metronome;
+    int countInBeats=0;
     std::array<SongStep,MaxSongSteps> song{};
     std::array<std::vector<float>,Pads> waveforms{};
     std::array<std::array<PadLayerInfo,PadLayers>,Pads> layers{};
@@ -448,6 +472,7 @@ public:
     void resetProgramPadColors();
     void setProgramColorModes(EmptyPadColorMode emptyMode,PadOffColorMode offMode,PadOnColorMode onMode);
     void setSequenceBars(int bars);
+    void setSequenceLoop(int firstBar,int endBar);
     void setSequenceSwing(int swing);
     void setTimeSignature(int index);
     void setBarTempo(int bar,double tempo);
@@ -495,6 +520,8 @@ public:
     void clearSong();
     void playSong();
     void setPlaying(bool); void stop();
+    void setMetronome(MetronomeSettings settings);
+    void setRecordArmed(bool armed);
     void setTempo(double); void setVolume(double);
     void setNoteRepeat(bool enabled,bool arpeggiator=false);
     void setRepeatDivision(int division);
@@ -522,6 +549,8 @@ public:
     bool exportCurrentPatternWav(const std::string&,std::string& error);
     bool armLoopCapture(int bars,bool overdub,std::string& error);
     void cancelLoopCapture();
+    void clearLoopCapture();
+    bool stepLoopHistory(bool redo);
     LoopCaptureInfo loopCaptureInfo();
     std::string saveInputCapture(const std::vector<int16_t>& samples,int channels,const std::string& folder,std::string& error);
     std::string saveLoopCapture(const std::string& folder,bool reverse,std::string& error);

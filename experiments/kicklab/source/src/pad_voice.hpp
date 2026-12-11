@@ -226,6 +226,61 @@ struct PadEffects : public AudIO::DawInserts {
     void render(AudIO::Buffer<float>& buffer){process(buffer);}
 };
 
+class VoiceEnvelope {
+public:
+    bool active()const{return stage!=Stage::Idle;}
+    void reset(){stage=Stage::Idle;value=0;}
+    void start(const lab::EnvelopeSettings& parameters){
+        value=0;
+        if(parameters.attack>0)stage=Stage::Attack;
+        else enterHold(parameters);
+    }
+    void release(const lab::EnvelopeSettings& parameters){
+        if(!active()||stage==Stage::Release)return;
+        if(parameters.release<=0){reset();return;}
+        releaseStep=value/frames(parameters.release,4.);
+        stage=Stage::Release;
+    }
+    double tick(const lab::EnvelopeSettings& parameters){
+        switch(stage){
+        case Stage::Attack:
+            value+=1./frames(parameters.attack);
+            if(value>=1.)enterHold(parameters);
+            break;
+        case Stage::Hold:
+            if(--holdFrames==0)stage=parameters.decay>0?Stage::Decay:Stage::Sustain;
+            break;
+        case Stage::Decay:
+            value-=(1.-parameters.sustain)/frames(parameters.decay);
+            if(value<=parameters.sustain){
+                value=parameters.sustain;
+                stage=Stage::Sustain;
+            }
+            break;
+        case Stage::Sustain:value=parameters.sustain;break;
+        case Stage::Release:
+            value-=releaseStep;
+            if(value<=0.)reset();
+            break;
+        case Stage::Idle:break;
+        }
+        return value;
+    }
+private:
+    enum class Stage { Idle,Attack,Hold,Decay,Sustain,Release };
+    static double frames(double time,double maximum=2.){
+        return std::max(.0001,time*time*maximum)*lab::Rate;
+    }
+    void enterHold(const lab::EnvelopeSettings& parameters){
+        value=1.;
+        holdFrames=parameters.hold>0?int(std::lround(frames(parameters.hold))):0;
+        stage=holdFrames?Stage::Hold:(parameters.decay>0?Stage::Decay:Stage::Sustain);
+    }
+    Stage stage=Stage::Idle;
+    double value=0,releaseStep=0;
+    int holdFrames=0;
+};
+
 class SampleVoice : public AudIO::AudioPlayback {
 public:
     lab::PadEdit edit;
@@ -241,35 +296,49 @@ public:
         startDelay=delay;
         extended={};
         extended.oldGrain=extended.grain=readIndex;
-        envelope=edit.attack<=0?1.:0.;
-        envelopeStage=edit.attack<=0?(edit.decay<=0?EnvelopeStage::Sustain:EnvelopeStage::Decay):EnvelopeStage::Attack;
+        amplitude.start(amplitudeSettings());
+        pitchEnvelope.start(edit.pitchEnvelope);
+        filterEnvelope.start(edit.filterEnvelope);
     }
     void release(){
-        if(envelopeStage==EnvelopeStage::Idle||envelopeStage==EnvelopeStage::Release)return;
-        if(edit.release<=0){SampleVoice::stop();return;}
-        releaseStep=envelope/(std::max(.0001,edit.release*edit.release*4.)*lab::Rate);envelopeStage=EnvelopeStage::Release;
+        amplitude.release(amplitudeSettings());
+        pitchEnvelope.release(edit.pitchEnvelope);
+        filterEnvelope.release(edit.filterEnvelope);
+        if(!amplitude.active())SampleVoice::stop();
     }
-    void stop()override{AudIO::AudioPlayback::stop();envelope=0;envelopeStage=EnvelopeStage::Idle;}
+    void stop()override{
+        AudIO::AudioPlayback::stop();
+        amplitude.reset();
+        pitchEnvelope.reset();
+        filterEnvelope.reset();
+    }
     bool renderDry(float* const* out){
         for(int c=0;c<2;++c)std::fill_n(out[c],lab::Block,0.f);
-        if(!isPlaying()&&envelopeStage==EnvelopeStage::Idle)return false;
+        if(!isPlaying()&&!amplitude.active())return false;
         const int firstSample=std::exchange(startDelay,0);
-        if(warping||edit.lfoShape)renderModulated(out,firstSample);
+        if(warping||edit.lfoShape||edit.pitchDepth||edit.voiceFilter!=lab::VoiceFilter::Off)renderModulated(out,firstSample);
         else renderSamples(out,2,firstSample);
-        const bool envelopeWasRunning=envelopeStage!=EnvelopeStage::Idle;
+        const bool envelopeWasRunning=amplitude.active();
+        const auto shape=amplitudeSettings();
         for(int n=firstSample;n<lab::Block;++n){
-            advanceEnvelope();
-            for(int c=0;c<2;++c)out[c][n]=float(out[c][n]*envelope);
+            const auto value=amplitude.tick(shape);
+            for(int c=0;c<2;++c)out[c][n]=float(out[c][n]*value);
         }
         const bool sounded=isPlaying()||envelopeWasRunning;
-        if(!isPlaying()){envelope=0;envelopeStage=EnvelopeStage::Idle;}
+        if(!isPlaying()||!amplitude.active())SampleVoice::stop();
         return sounded;
     }
 private:
+    lab::EnvelopeSettings amplitudeSettings()const {
+        return {edit.attack,edit.hold,edit.decay,edit.sustain,edit.release};
+    }
+    VoiceEnvelope amplitude,pitchEnvelope,filterEnvelope;
     struct ExtendedPlayback {
         double phase=0, grain=0, oldGrain=0;
         int crossfade=0;
-        std::array<double,2> filter{};
+        std::array<double,2> filter{}, integrator1{}, integrator2{};
+        double cutoffFactor=0;
+        int filterUpdate=0;
     } extended;
     int startDelay=0;
     bool warping=false;
@@ -315,18 +384,44 @@ private:
             }
             extended.phase+=edit.lfoRate/lab::Rate;
             if(extended.phase>=1.)extended.phase-=1.;
-            const double pitch=pitchRatio*(edit.lfoPitch==0?1.:std::exp2(lfo*edit.lfoPitch/12.));
+            const double pitchShift=lfo*edit.lfoPitch+edit.pitchDepth*pitchEnvelope.tick(edit.pitchEnvelope);
+            const double pitch=pitchRatio*(pitchShift==0.?1.:std::exp2(pitchShift/12.));
             const double pan=std::clamp(lfo*edit.lfoPan,-1.,1.);
             const double level=edit.lfoShape?1.-(1.-lfo)*edit.lfoLevel*.5:1.;
             const double fade=fadeFrames>0?std::clamp(std::min(readIndex-begin,end-1-readIndex)/
                 std::min(fadeFrames*tempoRatio,(end-begin)*.5),0.,1.):1.;
             const double mix=extended.crossfade/double(hop);
             const double filter=edit.lfoShape&&edit.lfoFilter>0?.02+.98*(1.-edit.lfoFilter*(1.-lfo)*.5):1.;
+            const bool filterEnabled=edit.voiceFilter!=lab::VoiceFilter::Off;
+            const double damping=2.-1.9*edit.resonance;
+            const double filterShift=edit.filterDepth*filterEnvelope.tick(edit.filterEnvelope)+lfo*edit.lfoFilter;
+            if(filterEnabled&&extended.filterUpdate==0){
+                const double hz=std::clamp(edit.cutoffHz*std::exp2(4.*filterShift),20.,20000.);
+                extended.cutoffFactor=std::tan(3.141592653589793*hz/lab::Rate);
+            }
+            extended.filterUpdate=(extended.filterUpdate+1)&7;
             for(int channel=0;channel<2;++channel){
-                double sample=warp?read(channel,extended.oldGrain)*(1.-mix)+read(channel,extended.grain)*mix:read(channel,readIndex);
+                const double sample=warp?read(channel,extended.oldGrain)*(1.-mix)+read(channel,extended.grain)*mix:read(channel,readIndex);
                 auto& history=extended.filter[channel];
-                history+=filter*(sample-history);
-                out[channel][n]=float(history*fade*level*vp.getGain(channel)*(1.-std::max(0.,channel? -pan:pan)));
+                double value=0;
+                if(filterEnabled){
+                    // Two integrators with independent stereo state. The
+                    // trapezoidal update remains stable during cutoff sweeps.
+                    const double g=extended.cutoffFactor;
+                    auto& i1=extended.integrator1[channel];
+                    auto& i2=extended.integrator2[channel];
+                    const double band=(i1+g*(sample-i2))/(1.+g*(g+damping));
+                    const double low=i2+g*band;
+                    i1=2.*band-i1;
+                    i2=2.*low-i2;
+                    if(edit.voiceFilter==lab::VoiceFilter::LowPass)value=low;
+                    else if(edit.voiceFilter==lab::VoiceFilter::HighPass)value=sample-damping*band-low;
+                    else value=band;
+                }else{
+                    history+=filter*(sample-history);
+                    value=history;
+                }
+                out[channel][n]=float(value*fade*level*vp.getGain(channel)*(1.-std::max(0.,channel? -pan:pan)));
             }
             readIndex+=direction*(warp?tempoRatio:pitch);
             if(warp){
@@ -354,20 +449,7 @@ private:
             }
         }
     }
-    enum class EnvelopeStage { Idle,Attack,Decay,Sustain,Release };
-    void advanceEnvelope(){
-        if(envelopeStage==EnvelopeStage::Attack){
-            envelope+=1./(std::max(.0001,edit.attack*edit.attack*2.)*lab::Rate);
-            if(envelope>=1.){envelope=1.;envelopeStage=edit.decay<=0?EnvelopeStage::Sustain:EnvelopeStage::Decay;}
-        }else if(envelopeStage==EnvelopeStage::Decay){
-            const double target=std::clamp(edit.sustain,0.,1.);
-            envelope-=(1.-target)/(std::max(.0001,edit.decay*edit.decay*2.)*lab::Rate);
-            if(envelope<=target){envelope=target;envelopeStage=EnvelopeStage::Sustain;}
-        }else if(envelopeStage==EnvelopeStage::Sustain)envelope=std::clamp(edit.sustain,0.,1.);
-        else if(envelopeStage==EnvelopeStage::Release){envelope-=releaseStep;if(envelope<=0){envelope=0;envelopeStage=EnvelopeStage::Idle;AudIO::AudioPlayback::stop();}}
-    }
-    double envelope=0,releaseStep=0;
-    EnvelopeStage envelopeStage=EnvelopeStage::Idle;
+
 };
 
 class PadPlayback : public SampleVoice {

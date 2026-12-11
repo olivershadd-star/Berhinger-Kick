@@ -230,54 +230,77 @@ bool Engine::editSample(int pad,SampleEditAction action,const std::string& folde
 }
 
 bool Engine::armLoopCapture(int bars,bool overdub,std::string& error){
-    if(bars<1||bars>4){error="Choisis de une à quatre mesures.";return false;}
+    if(bars<1||bars>MaxCaptureBars){error="Choisis de une à seize mesures.";return false;}
     const auto state=snapshot();
     const auto& sequence=state.sequences[state.sequence];
-    const int first=state.step<0?0:(state.playBar+1)%sequence.bars;
+    const int start=sequence.firstPlaybackBar(state.songPlaying);
+    const int end=sequence.endPlaybackBar(state.songPlaying);
+    const int first=state.step<0||state.playBar+1>=end?start:std::max(start,state.playBar+1);
     double length=0;
     const double firstTempo=state.tempoAtBar(state.sequence,first);
     bool constant=true;
     for(int measure=0;measure<bars;++measure){
-        const int bar=(first+measure)%sequence.bars;
+        const int bar=start+(first-start+measure)%(end-start);
         length+=state.barFrames(state.sequence,bar);
         constant=constant&&state.tempoAtBar(state.sequence,bar)==firstTempo;
     }
     const int frames=int(std::lround(length));
     const int tempo=constant?int(std::lround(firstTempo)):0;
-    if(overdub){
-        std::lock_guard<std::mutex> lock(impl->mutex);
-        if(impl->capture.state!=LoopCaptureState::Ready){error="Enregistre une boucle avant l’overdub.";return false;}
-        if(!tempo||tempo!=impl->captureTempo||frames!=impl->capture.total){
-            error="L’overdub demande une prise au même tempo constant et de la même durée.";
-            return false;
-        }
-        impl->capture.frames=0;
-        impl->capture.state=LoopCaptureState::Armed;
-        impl->captureOverdub=true;
-        return true;
-    }
-    std::vector<float> audio(frames*2);
+    std::vector<float> audio;
+    try{audio.resize(size_t(frames)*2);}
+    catch(const std::bad_alloc&){error="Mémoire insuffisante pour cette prise.";return false;}
     std::lock_guard<std::mutex> lock(impl->mutex);
     if(impl->capture.state==LoopCaptureState::Armed||impl->capture.state==LoopCaptureState::Recording){
         error="Une capture est déjà en cours.";return false;
     }
-    impl->captureAudio.swap(audio);
-    impl->captureTempo=tempo;
+    impl->commitLoopCapture();
+    if(overdub){
+        if(impl->loopTake.audio.empty()){error="Enregistre une boucle avant l’overdub.";return false;}
+        if(!tempo||tempo!=impl->loopTake.tempo||audio.size()!=impl->loopTake.audio.size()){
+            error="L’overdub demande une prise au même tempo constant et de la même durée.";
+            return false;
+        }
+    }
+    impl->loopInProgress={std::move(audio),tempo};
     impl->capture={LoopCaptureState::Armed,0,frames};
-    impl->captureOverdub=false;
+    impl->captureOverdub=overdub;
     return true;
 }
 
 void Engine::cancelLoopCapture(){
-    std::vector<float> retired;
     std::lock_guard<std::mutex> lock(impl->mutex);
-    impl->capture={};
-    impl->captureAudio.swap(retired);
+    if(impl->capture.state==LoopCaptureState::Armed||impl->capture.state==LoopCaptureState::Recording){
+        impl->loopInProgress={};
+        impl->setCompletedLoopInfo();
+    }else impl->resetLoopCapture();
+}
+void Engine::clearLoopCapture(){
+    std::lock_guard<std::mutex> lock(impl->mutex);
+    impl->resetLoopCapture();
+}
+bool Engine::stepLoopHistory(bool redo){
+    std::lock_guard<std::mutex> lock(impl->mutex);
+    if(impl->capture.state==LoopCaptureState::Armed||impl->capture.state==LoopCaptureState::Recording)return false;
+    impl->commitLoopCapture();
+    auto& from=redo?impl->loopRedo:impl->loopUndo;
+    auto& to=redo?impl->loopUndo:impl->loopRedo;
+    if(from.empty())return false;
+    impl->pushLoopHistory(to,std::move(impl->loopTake));
+    impl->loopTake=std::move(from.back());
+    from.pop_back();
+    impl->setCompletedLoopInfo();
+    return true;
 }
 
 LoopCaptureInfo Engine::loopCaptureInfo(){
     std::lock_guard<std::mutex> lock(impl->mutex);
-    return impl->capture;
+    impl->commitLoopCapture();
+    auto info=impl->capture;
+    if(info.state!=LoopCaptureState::Armed&&info.state!=LoopCaptureState::Recording){
+        info.canUndo=!impl->loopUndo.empty();
+        info.canRedo=!impl->loopRedo.empty();
+    }
+    return info;
 }
 
 std::string Engine::saveInputCapture(const std::vector<int16_t>& samples,int channels,const std::string& folder,std::string& error){
@@ -308,8 +331,9 @@ std::string Engine::saveLoopCapture(const std::string& folder,bool reverse,std::
         if(impl->capture.state!=LoopCaptureState::Ready){
             error="La prise n’est pas encore prête.";return {};
         }
-        capture=impl->captureAudio;
-        tempo=impl->captureTempo;
+        impl->commitLoopCapture();
+        capture=impl->loopTake.audio;
+        tempo=impl->loopTake.tempo;
     }
     try{
         const int frames=int(capture.size()/2);

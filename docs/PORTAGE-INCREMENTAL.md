@@ -89,3 +89,14 @@ KICKLAB 27 mémorise les nouveaux réglages du projet. KICKKIT 7 conserve le War
 | Chaînes de retours | [DawInserts](../upstream/0700-AAM/AudIO/AudIO/Daw/DawInserts.h) | Quatre inserts en série sur chacun des quatre retours stéréo. L’écran B sélectionne le retour et le slot puis règle ses paramètres. Chaque effet a un bypass indépendant. |
 
 Les projets **KICKLAB 28** mémorisent la piste mélodique en édition, les notes et les chaînes de retours. En ouvrant un projet de la 1.4.0, l’ancienne mélodie est accessible via **Notes pattern** et l’effet d’un retour se retrouve dans le slot 1. Le catalogue contient 200 effets Airwindows.
+
+## 1.6.0 preview
+
+| Fonction | Référence dans KICK | Comportement dans le port Windows |
+| --- | --- | --- |
+| Enveloppes de voix | [DrumVoice](../upstream/0700-AAM/Kick/modules/engine/audio_program/synth/drum_voice.cpp) | **MOD** ouvre les pages du pad. Maintien de l’amplitude, enveloppes de hauteur et de filtre AHDSR, coupure, résonance et choix du type de filtre. |
+| Métronome | [MTAudioMetronome](../upstream/0700-AAM/Kick/modules/engine/audio_engine/engine/mt_audio_metronome.h) | **Shift + TAP** ou **Shift + REC** ouvre le mode Lecture, REC, les deux ou Arrêt, la subdivision, le niveau et le décompte de zéro à deux mesures. Le clic est synthétisé et réservé à l’écoute. |
+| Bornes de boucle | [MTSequence](../upstream/0700-AAM/Kick/modules/engine/audio_engine/engine/mt_audio_sequence.cpp) | **Shift + PATTERN** règle les mesures de début et de fin. Les patterns en attente s’enchaînent aux bornes. L’export du pattern suit la boucle. Le Song utilise toutes les mesures. |
+| Looper | [Constantes KICK](../upstream/0700-AAM/Kick/modules/common/source/kick_Constants.h) | Jusqu’à seize mesures par prise, historique des quatre dernières opérations dans la limite de la mémoire, annulation et rétablissement via Shift. Un overdub annulé conserve la prise précédente. |
+
+**KICKLAB 29** et **KICKKIT 8** mémorisent les nouveaux réglages. Les anciens formats restent lisibles. Le port Windows conserve la limite de quatre mesures par pattern. La compatibilité avec les projets natifs `.kickPrj` et les séquences de 100 mesures reste à porter.
