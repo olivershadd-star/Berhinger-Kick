@@ -491,6 +491,7 @@ struct Snapshot {
     }
 };
 double customQLinkValue(const Snapshot& snapshot,int index);
+struct ProjectFile;
 class Engine {
 public:
     Engine(); ~Engine();
@@ -646,7 +647,10 @@ public:
     std::string saveLoopCapture(const std::string& folder,bool reverse,std::string& error);
     bool exportSongWav(const std::string&,std::string& error);
     bool open(const std::string&,std::string& error,const std::string& sampleRoot={});
+    bool importKickProject(const std::string&,std::string& error,std::vector<std::string>& warnings,
+                           const std::string& sampleRoot={});
 private:
+    bool applyProjectFile(ProjectFile& project,std::string& error,const std::string& sampleRoot);
     int createSampleSlices(int pad,SampleSplitMode mode,int setting,const std::string& folder,int* program,std::string& error,
                            const std::vector<double>* markers=nullptr);
     bool exportWav(const std::string&,std::string& error,bool song);

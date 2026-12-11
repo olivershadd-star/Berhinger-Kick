@@ -139,7 +139,7 @@ public:
     enum class MidiRole { Surface=0, Extension=1, Keyboard=2 };
     struct MidiPort { App* owner=nullptr;HMIDIIN handle{};int deviceId=-1;MidiRole role=MidiRole::Surface;std::wstring name;int index=-1; };
     struct MacroTarget { int pad=-1,slot=-1,parameter=-1;double value=.5; };
-    lab::Engine engine;lab::SurfaceState surface;AudioOutput audio{engine};HWND window{};std::filesystem::path base,library,kitLibrary,midiProfile,portableMidiProfile,midiDeviceSettings,midiProfileSource,currentProject,appearanceDirectory,appearanceSettings,wallpaperPath;
+    lab::Engine engine;lab::SurfaceState surface;AudioOutput audio{engine};HWND window{};std::filesystem::path base,library,kitLibrary,midiProfile,portableMidiProfile,midiDeviceSettings,midiProfileSource,currentProject,importedProject,appearanceDirectory,appearanceSettings,wallpaperPath;
     std::array<BrowserState,lab::SurfaceDisplays> browsers{};
     int selected=0,tab=0;bool smoke=false,smokeFailed=false;int smokeStep=0;ULONGLONG smokeDeadline=0;UINT audioId=WAVE_MAPPER;std::array<MidiPort,8> midiPorts{};int midiId=-1;
     std::ofstream smokeTrace;
@@ -509,17 +509,26 @@ public:
         else if(choice==904)importMidiProfile();
         else if(choice==905)ShellExecuteW(window,L"open",midiProfile.parent_path().c_str(),nullptr,nullptr,SW_SHOWNORMAL);
     }
-    std::wstring choose(bool save,bool project,const std::filesystem::path& initial={},const std::wstring& suggested={}){std::vector<wchar_t> name(32768,0);if(!suggested.empty())std::copy_n(suggested.c_str(),std::min(suggested.size(),name.size()-1),name.data());auto initialText=initial.wstring();OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;dialog.lpstrFile=name.data();dialog.nMaxFile=DWORD(name.size());dialog.lpstrFilter=project?L"Projet KICK Lab (*.kicklab)\0*.kicklab\0\0":L"Audio WAV (*.wav)\0*.wav\0\0";dialog.lpstrDefExt=project?L"kicklab":L"wav";dialog.lpstrInitialDir=initialText.empty()?nullptr:initialText.c_str();dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);if(save?GetSaveFileNameW(&dialog):GetOpenFileNameW(&dialog))return name.data();return {};}
+    std::wstring choose(bool save,bool project,const std::filesystem::path& initial={},const std::wstring& suggested={}){std::vector<wchar_t> name(32768,0);if(!suggested.empty())std::copy_n(suggested.c_str(),std::min(suggested.size(),name.size()-1),name.data());auto initialText=initial.wstring();OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;dialog.lpstrFile=name.data();dialog.nMaxFile=DWORD(name.size());dialog.lpstrFilter=project?(save?L"Projet KICK Lab (*.kicklab)\0*.kicklab\0\0":L"Projets KICK (*.kicklab;*.kickPrj)\0*.kicklab;*.kickPrj\0\0"):L"Audio WAV (*.wav)\0*.wav\0\0";dialog.lpstrDefExt=project?L"kicklab":L"wav";dialog.lpstrInitialDir=initialText.empty()?nullptr:initialText.c_str();dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);if(save?GetSaveFileNameW(&dialog):GetOpenFileNameW(&dialog))return name.data();return {};}
     std::filesystem::path chooseKit(bool save,const std::wstring& suggested={}){std::vector<wchar_t> name(32768,0);if(!suggested.empty())std::copy_n(suggested.c_str(),std::min(suggested.size(),name.size()-1),name.data());const auto initial=(kitLibrary/L"User").wstring();OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;dialog.lpstrFile=name.data();dialog.nMaxFile=DWORD(name.size());dialog.lpstrFilter=L"Kit de pads KICK (*.kickkit)\0*.kickkit\0\0";dialog.lpstrDefExt=L"kickkit";dialog.lpstrInitialDir=initial.c_str();dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);return (save?GetSaveFileNameW(&dialog):GetOpenFileNameW(&dialog))?std::filesystem::path(name.data()):std::filesystem::path();}
     void load(const std::wstring& path){if(path.empty())return;std::string error;if(engine.load(selected,utf8(path),error)){markProjectDirty();status=L"WAV chargé sur le pad "+padName(selected)+L". Conversion à 48 kHz si nécessaire.";play(selected);}else MessageBoxW(window,wide(error).c_str(),L"Chargement WAV",MB_OK|MB_ICONINFORMATION);}
     void sampleMenu(){HMENU menu=CreatePopupMenu();AppendMenuW(menu,MF_STRING,700,L"Factory Sample Library");AppendMenuW(menu,MF_STRING,701,L"Importer depuis l'ordinateur");AppendMenuW(menu,MF_SEPARATOR,0,nullptr);AppendMenuW(menu,MF_STRING,702,L"Ouvrir le dossier de la bibliothèque");POINT p;GetCursorPos(&p);int choice=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,p.x,p.y,0,window,nullptr);DestroyMenu(menu);if(choice==700)load(choose(false,false,library));else if(choice==701)load(choose(false,false));else if(choice==702)ShellExecuteW(window,L"open",library.c_str(),nullptr,nullptr,SW_SHOWNORMAL);}
 
-    void updateProjectTitle(){if(!window)return;const auto name=currentProject.empty()?L"Nouveau projet":currentProject.filename().wstring();SetWindowTextW(window,(L"KICK Lab " KICKLAB_VERSION L" — "+name+(projectDirty?L" *":L"")).c_str());}
+    void updateProjectTitle(){if(!window)return;const auto name=!currentProject.empty()?currentProject.filename().wstring():!importedProject.empty()?importedProject.filename().wstring():L"Nouveau projet";SetWindowTextW(window,(L"KICK Lab " KICKLAB_VERSION L" — "+name+(projectDirty?L" *":L"")).c_str());}
     void markProjectDirty(){if(!projectDirty){projectDirty=true;updateProjectTitle();}}
     bool saveProjectAs(){
-        const auto suggested=currentProject.empty()?L"Nouveau-projet.kicklab":currentProject.filename().wstring();auto p=choose(true,true,currentProject.parent_path(),suggested);if(p.empty())return false;
+        const auto suggested=!currentProject.empty()?currentProject.filename().wstring():
+            !importedProject.empty()?importedProject.stem().wstring()+L".kicklab":L"Nouveau-projet.kicklab";
+        const auto folder=currentProject.empty()?importedProject.parent_path():currentProject.parent_path();
+        const auto p=choose(true,true,folder,suggested);
+        if(p.empty())return false;
+        if(!importedProject.empty()&&_wcsicmp(std::filesystem::path(p).extension().c_str(),L".kicklab")!=0){
+            MessageBoxW(window,L"Choisis un nom qui se termine par .kicklab pour enregistrer le projet importé.",
+                        L"Enregistrer le projet KICK",MB_OK|MB_ICONINFORMATION);
+            return false;
+        }
         std::string error;if(!engine.save(utf8(p),error)){MessageBoxW(window,wide(error).c_str(),L"Enregistrer le projet KICK",MB_OK|MB_ICONINFORMATION);return false;}
-        currentProject=p;projectDirty=false;updateProjectTitle();status=L"Projet enregistré : "+currentProject.filename().wstring();return true;
+        currentProject=p;importedProject.clear();projectDirty=false;updateProjectTitle();status=L"Projet enregistré : "+currentProject.filename().wstring();return true;
     }
     bool saveProject(bool forceAs=false){
         if(forceAs||currentProject.empty())return saveProjectAs();std::string error;if(!engine.save(currentProject.u8string(),error)){MessageBoxW(window,wide(error).c_str(),L"Enregistrer le projet KICK",MB_OK|MB_ICONINFORMATION);return false;}
@@ -544,11 +553,46 @@ public:
         flashed.fill(0);mouseX=mouseY=-1;paintSnapshotDirty=true;
     }
     void newProject(){
-        if(!confirmDiscard())return;audio.stop();engine.stop();drainMidiOutput();engine.resetProject();resetProjectUi();currentProject.clear();projectDirty=false;audio.start(audioId);updateProjectTitle();status=L"Nouveau projet vide — la bibliothèque samples et le profil MIDI sont conservés.";
+        if(!confirmDiscard())return;audio.stop();engine.stop();drainMidiOutput();engine.resetProject();resetProjectUi();currentProject.clear();importedProject.clear();projectDirty=false;audio.start(audioId);updateProjectTitle();status=L"Nouveau projet vide — la bibliothèque samples et le profil MIDI sont conservés.";
+    }
+    bool openProjectPath(const std::filesystem::path& path,std::vector<std::string>& warnings,std::string& error){
+        const bool original=_wcsicmp(path.extension().c_str(),L".kickprj")==0;
+        const auto source=path.u8string();
+        if(original){
+            if(!engine.importKickProject(source,error,warnings,library.u8string()))return false;
+        }else if(!engine.open(source,error,library.u8string()))return false;
+        engine.stopPreview();
+        resetProjectUi();
+        importedProject=original?path:std::filesystem::path{};
+        currentProject=original?std::filesystem::path{}:path;
+        projectDirty=original;
+        const auto snapshot=engine.snapshot();
+        padGroup=snapshot.group;
+        programSelected=snapshot.program;
+        const auto& sequence=snapshot.sequences[snapshot.sequence];
+        padMode=sequence.mode==lab::PerformanceMode::Drum?0:sequence.chords.bank==lab::ChordBank::Free?1:2;
+        selectTrack(snapshot.selectedTrack);
+        updateProjectTitle();
+        status=original?L"Projet KICK importé · FILE → Enregistrer pour créer un .kicklab.":
+            L"Projet chargé : "+currentProject.filename().wstring()+L" · presse STEP ou KICK pour reprendre l’édition.";
+        return true;
     }
     void openProject(){
-        if(!confirmDiscard())return;auto p=choose(false,true,currentProject.parent_path());if(p.empty())return;engine.stopPreview();std::string error;if(!engine.open(utf8(p),error,library.u8string())){MessageBoxW(window,wide(error).c_str(),L"Ouvrir le projet KICK",MB_OK|MB_ICONINFORMATION);return;}
-        resetProjectUi();currentProject=p;projectDirty=false;auto snapshot=engine.snapshot();padGroup=snapshot.group;programSelected=snapshot.program;const auto& sequence=snapshot.sequences[snapshot.sequence];padMode=sequence.mode==lab::PerformanceMode::Drum?0:sequence.chords.bank==lab::ChordBank::Free?1:2;selectTrack(snapshot.selectedTrack);updateProjectTitle();status=L"Projet chargé proprement : "+currentProject.filename().wstring()+L" · presse STEP ou KICK pour reprendre l'édition.";
+        if(!confirmDiscard())return;
+        const auto folder=currentProject.empty()?importedProject.parent_path():currentProject.parent_path();
+        const auto path=choose(false,true,folder);
+        if(path.empty())return;
+        std::string error;
+        std::vector<std::string> warnings;
+        if(!openProjectPath(path,warnings,error)){
+            MessageBoxW(window,wide(error).c_str(),L"Ouvrir le projet KICK",MB_OK|MB_ICONINFORMATION);
+            return;
+        }
+        if(!warnings.empty()){
+            std::wstring message=L"Projet ouvert. Points à vérifier après l’import :";
+            for(const auto& warning:warnings)message+=L"\n\n• "+wide(warning);
+            MessageBoxW(window,message.c_str(),L"Import .kickPrj",MB_OK|MB_ICONINFORMATION);
+        }
     }
     void clearCurrentPattern(){if(MessageBoxW(window,L"Effacer toutes les notes du pattern actuellement sélectionné ?",L"Effacer le pattern",MB_YESNO|MB_ICONWARNING)!=IDYES)return;engine.clearPattern();markProjectDirty();status=L"Pattern courant effacé. Les autres patterns et les samples sont conservés.";}
     void exportCurrentPattern(bool song=false){
@@ -777,7 +821,7 @@ public:
         const int clientY=std::clamp(designY*std::max(1,height)/DesignHeight,0,std::max(0,height-1));
         PostMessageW(window,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(clientX,clientY));
     }
-    static constexpr int InteractionSmokeSteps=35;
+    static constexpr int InteractionSmokeSteps=36;
     void smokeTestMidiAutomation(){
         using T=lab::MidiCommandTarget;
         const auto savedCommands=midiCommands;
@@ -1187,6 +1231,29 @@ public:
             smokeFailed=true;
     }
 
+    void smokeTestKickProjectImport(){
+        const auto source=base/L"smoke-native.kickPrj";
+        const std::string xml=
+            "<ROOT manufacturer=\"Musictribe\" version=\"0.1\" name=\"Smoke native\" bpm=\"124\" length=\"5\">"
+            "<BUSES/><FILEMANAGER><ASSETS/><AUDIO/><EXPORTS/></FILEMANAGER></ROOT>";
+        {
+            std::ofstream file(source,std::ios::binary);
+            file<<xml;
+            if(!file){smokeFailed=true;return;}
+        }
+        std::string error;
+        std::vector<std::string> warnings;
+        if(!openProjectPath(source,warnings,error)){smokeFailed=true;return;}
+        const auto state=engine.snapshot();
+        if(!projectDirty||!currentProject.empty()||importedProject!=source||!warnings.empty()||
+           state.tempo!=124.||state.sequences[0].bars!=5||state.sequences[0].name!="Smoke native")
+            smokeFailed=true;
+        std::ifstream file(source,std::ios::binary);
+        std::string original;
+        std::getline(file,original);
+        if(original!=xml)smokeFailed=true;
+    }
+
     void advanceInteractionSmokeTest(){
         // Exercise the real Win32 mouse route rather than merely opening the
         // window. This catches regressions in hit testing, Pad/KICK switching,
@@ -1251,6 +1318,7 @@ public:
         case 32:smokeTestMelodyTracksAndReturnChain();break;
         case 33:smokeTestPerformanceSettings();break;
         case 34:smokeTestLongPattern();break;
+        case 35:smokeTestKickProjectImport();break;
         default:break;
         }
         if(!failedBefore&&smokeFailed)smokeTrace<<"Assertion failed at step "<<(smokeStep-1)<<std::endl;

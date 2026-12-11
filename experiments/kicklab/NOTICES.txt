@@ -10,6 +10,9 @@ au début de source/vendor/AudIO/3rdparty/AudioFile.h.
 TinySoundFont : licence MIT conservée dans ses en-têtes ; code présent dans le
 sous-ensemble Objects mais désactivé dans cette version.
 
+TinyXML-2 11.0.0 : Copyright (c) Lee Thomason, licence zlib.
+Sources dans source/vendor/tinyxml2 et licence distribuée dans TinyXML-2-LICENSE.txt.
+
 Interface Windows, adaptation audio, tests et outils de ce prototype :
 AGPL-3.0-or-later, même licence que le code Music Tribe utilisé.
 Le kit de démonstration a été synthétisé pour ce prototype avec le script fourni.

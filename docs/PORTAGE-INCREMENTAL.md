@@ -106,3 +106,11 @@ Les projets **KICKLAB 28** mémorisent la piste mélodique en édition, les note
 Le port reprend la limite de 100 mesures déclarée par [KICK BAR::MAX](../upstream/0700-AAM/Kick/modules/common/source/kick_Constants.h). SÉQ et STEP éditent une mesure à la fois, avec saut direct et lecture indépendante. Les pistes rythmiques, mélodiques et d’automation, les tempos, le bouclage, la copie et le rendu WAV suivent cette longueur.
 
 Le format **KICKLAB 30** stocke le nombre de mesures nécessaires pour chaque pattern. Réduire temporairement sa longueur conserve les données des mesures masquées. Les anciens projets restent lisibles, et les projets dont les données tiennent sur quatre mesures conservent les formats des versions précédentes. L’import des projets matériels `.kickPrj` reste à porter.
+
+## 1.8.0 preview
+
+L’import lit le XML **Music Tribe 0.1** et convertit les sections `PROGRAMS`, `SEQUENCES`, `FILEMANAGER`, `TEMPOS` et le premier `song`. Les notes sous `TRACK/NOTELIST/NOTE` sont placées sur la grille à partir des 96 ticks par noire de KICK. Plusieurs notes distinctes d’une piste Drum deviennent des pistes de pads distinctes. Les Programs Drum, Clip, Keygroup, Audio et MIDI utilisent leurs équivalents KICK Lab. [Chargement et assemblage du projet original](../upstream/0700-AAM/Kick/modules/engine/audio_engine/engine/mt_audio_manager.cpp)
+
+L’import retrouve les WAV par leur chemin puis par leur nom dans le dossier du projet ou dans `samples`. Un fichier illisible, une référence ambiguë ou un dépassement de capacité interrompt la conversion avant de remplacer le projet courant. Le dossier et le fichier source restent intacts.
+
+Le format de sauvegarde reste **.kicklab**. Les formats WAV, le nombre de pistes et de Programs, les longueurs de notes et les signatures disponibles suivent les capacités de KICK Lab. Les inserts et bus natifs, les Programs Plug-in et CV et les longueurs autonomes des pistes demandent une vérification. La publication Music Tribe fournit dix projets XML vides. Les tests de conversion musicale utilisent un projet construit d’après le code publié.

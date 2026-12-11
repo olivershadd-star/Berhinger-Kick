@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "engine.hpp"
+#include "project_file.hpp"
 #include "sample_library.hpp"
 #include <random>
 #include <thread> // Missing from the original AudIO amalgamation.
@@ -13,6 +14,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <optional>
 #include <stdexcept>
 #include "AudIO.cpp"
@@ -120,7 +122,7 @@ InsertState defaultInsertState(InsertEffect effect){
 namespace {
 unsigned u16(const std::vector<uint8_t>& v,size_t i) { return v.at(i)|(unsigned(v.at(i+1))<<8); }
 unsigned u32(const std::vector<uint8_t>& v,size_t i) { return u16(v,i)|(u16(v,i+2)<<16); }
-std::shared_ptr<AudioFile<float>> decode(const std::string& path) {
+std::shared_ptr<AudioFile<float>> decode(const std::string& path,int* originalFrames=nullptr) {
     std::ifstream in(std::filesystem::u8path(path),std::ios::binary|std::ios::ate);
     if(!in) throw std::runtime_error("Impossible d'ouvrir ce fichier.");
     auto length=in.tellg();
@@ -167,6 +169,7 @@ std::shared_ptr<AudioFile<float>> decode(const std::string& path) {
     AudioFile<float> source;
     if(!source.loadFromMemory(canonical)) throw std::runtime_error("Le decodeur AudioFile ne peut pas lire ce WAV.");
     size_t frames=source.getNumSamplesPerChannel();
+    if(originalFrames)*originalFrames=int(frames);
     size_t target=std::max<size_t>(1,static_cast<size_t>(std::llround(double(frames)*Rate/rate)));
     auto result=std::make_shared<AudioFile<float>>(); result->setAudioBufferSize(2,int(target));result->setSampleRate(Rate);
     for(int c=0;c<2;++c) for(size_t n=0;n<target;++n) {
@@ -2661,14 +2664,18 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
     const std::streamoff size=f.tellg();
     if(size<0||size>longSizeLimit){error="Projet introuvable ou trop volumineux.";return false;}
     f.seekg(0);
-    std::string tag;int version;Snapshot s;
-    for(int index=0;index<Programs;++index){s.programs[index].name=index<Groups?"Drum Program "+std::string(1,char('A'+index)):"Program "+std::to_string(index+1);s.programs[index].used=index<Groups;}
-    for(int index=0;index<Sequences;++index){s.sequences[index].name="Sequence "+std::to_string(index+1);s.sequences[index].program=index<Groups?index:0;}
+    auto project=std::make_unique<ProjectFile>();
+    auto& s=project->state;
+    auto& bankPaths=project->paths;
+    auto& bankEdits=project->edits;
+    auto& zones=project->zones;
+    auto& velocityStart=project->velocityStart;
+    auto& velocityEnd=project->velocityEnd;
+    auto& reverse=project->reverse;
+    std::string tag;
+    int version=0;
     if(!(f>>tag>>version>>s.tempo>>s.volume)||tag!="KICKLAB"||(version<1||version>30)||!std::isfinite(s.tempo)||!std::isfinite(s.volume)||s.tempo<40||s.tempo>240||s.volume<0||s.volume>1){error="Projet KICKLAB invalide.";return false;}
     if(version<30&&size>legacySizeLimit){error="Ancien projet trop volumineux.";return false;}
-    std::array<std::array<std::array<std::string,PadLayers>,Pads>,Programs> bankPaths{};std::array<std::array<PadEdit,Pads>,Programs> bankEdits{};
-    std::array<std::array<std::array<int,PadLayers>,Pads>,Programs> velocityStart{},velocityEnd{};std::array<std::array<std::array<bool,PadLayers>,Pads>,Programs> reverse{};
-    for(auto& program:velocityStart)for(auto& pad:program)pad.fill(1);for(auto& program:velocityEnd)for(auto& pad:program)pad.fill(127);
     if(version>=10){
         const auto maximumProgramType=version>=25?ProgramType::Audio:version>=24?ProgramType::Midi:version>=22?ProgramType::Clip:ProgramType::Keygroup;
         if(!(f>>s.group>>s.selectedTrack)||s.group<0||s.group>=Groups||s.selectedTrack<0||s.selectedTrack>=Pads){error="État actif invalide.";return false;}
@@ -2685,7 +2692,6 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
         }
         const double v[]={e.start,e.end,e.gain,e.semitones,e.fadeMs,e.attack,e.decay,e.sustain,e.release};for(double x:v)if(!std::isfinite(x)){error="Reglages non finis.";return false;}
         if(e.start<0||e.end>1||e.end-e.start<.000999||e.gain<0||e.gain>2||e.semitones< -24||e.semitones>24||e.fadeMs<0||e.fadeMs>20||e.attack<0||e.attack>1||e.decay<0||e.decay>1||e.sustain<0||e.sustain>1||e.release<0||e.release>1){error="Reglages hors limites.";return false;}bankPaths[0][p][0]=s.paths[p];bankEdits[0][p]=s.edits[p];}
-    std::array<std::array<KeyZone,Pads>,Programs> zones{};
     if(version>=18){
         int count=0;
         if(!(f>>tag>>count)||tag!="KEYGROUPS"||count<(version==18?1:0)||count>Programs){error="Liste des Keygroups invalide.";return false;}
@@ -2958,6 +2964,25 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
         }
         s.viewBar=std::clamp(view,0,s.sequences[s.sequence].bars-1);if(!(f>>tag>>s.songLength)||tag!="SONG"||s.songLength<0||s.songLength>MaxSongSteps){error="Arrangement Song invalide.";return false;}for(int index=0;index<s.songLength;++index){if(!(f>>tag>>s.song[index].sequence>>s.song[index].repeats)||tag!="STEP"||s.song[index].sequence<0||s.song[index].sequence>=Sequences||s.song[index].repeats<1||s.song[index].repeats>128){error="Etape Song invalide.";return false;}}
     }
+    return applyProjectFile(*project,error,sampleRoot);
+}
+
+bool Engine::importKickProject(const std::string& path,std::string& error,std::vector<std::string>& warnings,
+                              const std::string& sampleRoot){
+    auto project=std::make_unique<ProjectFile>();
+    warnings.clear();
+    if(!readKickProject(path,sampleRoot,*project,warnings,error))return false;
+    return applyProjectFile(*project,error,{});
+}
+
+bool Engine::applyProjectFile(ProjectFile& project,std::string& error,const std::string& sampleRoot){
+    auto& s=project.state;
+    auto& bankPaths=project.paths;
+    auto& bankEdits=project.edits;
+    auto& zones=project.zones;
+    auto& velocityStart=project.velocityStart;
+    auto& velocityEnd=project.velocityEnd;
+    auto& reverse=project.reverse;
     s.queuedSequence=-1;s.queuedProgram=-1;s.queuedGroup=-1;s.songPlaying=false;s.songPosition=-1;s.songRepeat=0;s.step=-1;s.playBar=0;s.program=s.sequences[s.sequence].program;
     if(!sampleRoot.empty()){
         SampleLibrary library(std::filesystem::u8path(sampleRoot));
@@ -2965,7 +2990,28 @@ bool Engine::open(const std::string& path,std::string& error,const std::string& 
         for(auto& program:bankPaths)for(auto& pad:program)for(auto& path:pad)path=library.resolve(path);
     }
     std::array<std::array<std::array<std::shared_ptr<const AudioFile<float>>,PadLayers>,Pads>,Programs> clips;
-    try{for(int program=0;program<Programs;++program)for(int p=0;p<Pads;++p)for(int layer=0;layer<PadLayers;++layer)if(!bankPaths[program][p][layer].empty())clips[program][p][layer]=decode(bankPaths[program][p][layer]);}catch(const std::exception& e){error=std::string("Projet non charge : ")+e.what();return false;}
+    struct DecodedWave { std::shared_ptr<const AudioFile<float>> file; int sourceFrames=0; };
+    std::map<std::string,DecodedWave> decoded;
+    for(int program=0;program<Programs;++program)for(int p=0;p<Pads;++p)for(int layer=0;layer<PadLayers;++layer){
+        const auto& path=bankPaths[program][p][layer];
+        if(path.empty())continue;
+        try{
+            auto& audio=decoded[path];
+            if(!audio.file)audio.file=decode(path,&audio.sourceFrames);
+            clips[program][p][layer]=audio.file;
+            const auto trim=project.trims[program][p];
+            if(trim.layer==layer){
+                auto& edit=bankEdits[program][p];
+                edit.start=double(trim.first)/audio.sourceFrames;
+                edit.end=trim.last>0?std::min(1.,double(trim.last)/audio.sourceFrames):1.;
+                if(edit.start<0.||edit.end-edit.start<.000999)
+                    throw std::runtime_error("Bornes de découpe hors plage pour ce WAV.");
+            }
+        }catch(const std::exception& e){
+            error="Projet non chargé. "+path+" : "+e.what();
+            return false;
+        }
+    }
     std::array<std::array<Impl::BankPad,Pads>,Programs> parsedBanks;
     for(int program=0;program<Programs;++program)for(int p=0;p<Pads;++p){auto& bank=parsedBanks[program][p];bank.edit=bankEdits[program][p];bank.zone=zones[program][p];for(int layer=0;layer<PadLayers;++layer){auto& item=bank.layers[layer];item.path=bankPaths[program][p][layer];item.velocityStart=velocityStart[program][p][layer];item.velocityEnd=velocityEnd[program][p][layer];item.reverse=reverse[program][p][layer];item.loaded=bool(clips[program][p][layer]);if(clips[program][p][layer]){item.duration=double(clips[program][p][layer]->getNumSamplesPerChannel())/Rate;item.name=std::filesystem::u8path(item.path).stem().u8string();item.waveform.assign(320,0.f);auto& audio=clips[program][p][layer]->samples[0];for(size_t n=0;n<audio.size();++n){size_t j=std::min<size_t>(319,n*320/audio.size());item.waveform[j]=std::max(item.waveform[j],std::abs(audio[n]));}item.file=std::move(clips[program][p][layer]);}}}
     for(int p=0;p<Pads;++p){const auto& bank=parsedBanks[s.program][p];const auto& primary=bank.layers[0];s.paths[p]=primary.path;s.edits[p]=bank.edit;s.durations[p]=primary.duration;s.names[p]=primary.name;s.waveforms[p]=primary.waveform;for(int layer=0;layer<PadLayers;++layer){const auto& item=bank.layers[layer];s.layers[p][layer]={item.name,item.path,item.duration,item.velocityStart,item.velocityEnd,item.reverse,item.loaded};}}

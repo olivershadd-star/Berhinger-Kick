@@ -1619,6 +1619,142 @@ void testLongPattern(const std::filesystem::path& directory){
     }),"the reopened project lost one of its sixteen long patterns");
 }
 
+void testKickProjectImport(const std::filesystem::path& directory,const std::filesystem::path& original){
+    namespace fs=std::filesystem;
+    auto engine=std::make_unique<Engine>();
+    std::string error;
+    std::vector<std::string> warnings;
+    int examples=0;
+    for(const auto* folder:{"demos","templates"}){
+        for(const auto& item:fs::recursive_directory_iterator(original/folder)){
+            if(item.path().extension()!=".kickPrj")continue;
+            if(!engine->importKickProject(item.path().u8string(),error,warnings))
+                throw std::runtime_error(item.path().u8string()+" : "+error);
+            const auto imported=engine->snapshot();
+            check(imported.tempo==120.&&imported.sequences[0].bars==4&&imported.sequences[0].name=="gg"&&
+                  imported.songLength==0&&warnings.empty(),"published empty KICK example did not open cleanly");
+            ++examples;
+        }
+    }
+    check(examples==10,"native KICK examples missing");
+
+    const auto projectFolder=directory/"project-from-kick";
+    const auto library=directory/"import-wavs";
+    fs::create_directories(projectFolder);
+    fs::create_directories(library/"Nested Pack");
+    const auto wave=library/"Nested Pack"/"Kick & Bass.wav";
+    rampWav(wave.u8string(),4096);
+    const auto region=projectFolder/"Region.wav";
+    wav(region.u8string(),Rate,1,4096);
+    const auto project=projectFolder/"Native.kickPrj";
+    const std::string contents=R"xml(<?xml version="1.0" encoding="UTF-8"?>
+<ROOT name="Fichier KICK" manufacturer="Musictribe" version="0.1">
+ <FILEMANAGER id="media">
+  <ASSETS><FILE id="drum-wave" path="/mnt/sd/Kit/Kick &amp; Bass.wav">
+    <SLICE id="trim" loopStart="512" loopEnd="2048" reverse="1"/>
+  </FILE></ASSETS>
+  <AUDIO><FILE id="region" path="Region.wav"/></AUDIO>
+ </FILEMANAGER>
+ <TEMPOS><TEMPO bpm="120" num="4" den="4" length="4"/><TEMPO bpm="132"/></TEMPOS>
+ <PROGRAMS>
+  <PROGRAM id="drums" type="0" name="Drum &amp; Bass">
+   <CLIPS><CLIP keyNote="36" gain="0.75"><LAYERS><LAYER source="/mnt/sd/Kit/Kick &amp; Bass.wav"/></LAYERS></CLIP></CLIPS>
+  </PROGRAM>
+  <PROGRAM id="keys" type="1" name="Keys">
+   <CLIPS><CLIP keyNote="60" minNote="48" maxNote="71" samplePlay="2"><LAYERS><LAYER source="drum-wave"/></LAYERS></CLIP></CLIPS>
+  </PROGRAM>
+  <PROGRAM id="audio" type="3" name="Regions">
+   <AUDIOS><CLIP source="Region.wav" startTime="48" length="192" level="100" reverse="1"/></AUDIOS>
+  </PROGRAM>
+  <PROGRAM id="midi" type="2" name="Instrument MIDI" midiCh="5"/>
+ </PROGRAMS>
+ <SEQUENCES>
+  <SEQUENCE id="long" name="Formation" length="65" loopStart="64" loopEnd="65">
+   <TRACK name="Kick" program="drums" level="100" pan="-0.25"><NOTELIST>
+    <NOTE id="1" no="36" start="24576" length="48" velocity="99" probability="100" ratchet="2"/>
+    <NOTE id="2" no="36" start="24606" length="24" velocity="75" probability="80" ratchet="1"/>
+   </NOTELIST></TRACK>
+  </SEQUENCE>
+  <SEQUENCE id="local" name="Ailleurs" length="2" isMasterBPM="0">
+   <TEMPOS><TEMPO bpm="100" num="3" den="4"/></TEMPOS>
+   <TRACK name="Mélodie" program="keys"><NOTELIST>
+    <NOTE id="1" no="60" start="0" length="48" velocity="90"/>
+    <NOTE id="2" no="64" start="0" length="48" velocity="80"/>
+   </NOTELIST></TRACK>
+   <TRACK name="Audio" program="audio"><NOTELIST/></TRACK>
+   <TRACK name="Externe" program="midi"><NOTELIST><NOTE id="1" no="69" start="24" length="24" velocity="101"/></NOTELIST></TRACK>
+  </SEQUENCE>
+ </SEQUENCES>
+ <SONGS><song id="song" name="Song"><step id="long" repeat="2"/><step id="local" repeat="1"/></song></SONGS>
+</ROOT>
+)xml";
+    const auto write=[&](const fs::path& path,const std::string& data){
+        std::ofstream out(path,std::ios::binary);
+        out<<data;
+        check(bool(out),"could not write native project fixture");
+    };
+    write(project,contents);
+    if(!engine->importKickProject(project.u8string(),error,warnings,library.u8string()))
+        throw std::runtime_error("KICK import: "+error);
+    const auto state=engine->snapshot();
+    const auto& pattern=state.sequences[0];
+    const auto& second=state.sequences[1];
+    constexpr int first=64*Steps;
+    check(warnings.empty()&&state.programs[0].name=="Drum & Bass"&&pattern.bars==65&&
+          pattern.firstPlaybackBar()==64&&pattern.endPlaybackBar()==65&&state.tempoAtBar(0,64)==132.,
+          "native XML project lost its length, loop, name or tempo");
+    check(pattern.drum[0][first]&&pattern.drumEvents[0][first].velocity==99&&
+          pattern.drumEvents[0][first].length==2&&pattern.drumEvents[0][first].ratchet==2&&
+          pattern.drumEvents[0][first+1].timingOffset==25&&pattern.drumEvents[0][first+1].probability==80&&
+          pattern.tracks[0].pan==-.25&&std::abs(pattern.tracks[0].level-100./127.)<.001,
+          "native drum notes lost timing, dynamics, duration or mix");
+    check(fs::equivalent(fs::u8path(state.paths[0]),wave)&&state.layers[0][0].reverse&&
+          state.edits[0].start==.125&&state.edits[0].end==.5,
+          "sample relinking or source trim did not survive native import");
+    const auto* melody=second.melodyLane(0);
+    const auto* external=second.melodyLane(2);
+    check(second.signature==2&&second.localTempo==100.&&melody&&melody->melodyEvent(0,60)&&
+          melody->melodyEvent(0,64)&&external&&external->melodyEvent(1,69)&&
+          second.tracks[2].programOverride==3&&state.programs[3].midiChannel==5&&
+          state.songLength==2&&state.song[0].sequence==0&&state.song[0].repeats==2&&
+          state.song[1].sequence==1,"native notes, MIDI routing, meter or Song was not imported");
+    check(second.audioRegions.size()==1&&second.audioRegions[0].step==2&&second.audioRegions[0].length==8&&
+          second.tracks[1].programOverride==2,"native Audio region did not follow its Program and track");
+    engine->setPlaying(true);
+    std::array<float,Block*2> rendered{};
+    double peak=0.;
+    for(int block=0;block<5;++block){
+        engine->render(rendered.data());
+        for(float sample:rendered)peak=std::max(peak,std::abs(double(sample)));
+    }
+    check(peak>.02&&engine->snapshot().playBar==64,"the imported loop did not produce audio");
+    engine->stop();
+
+    const auto saved=projectFolder/"Native.kicklab";
+    check(engine->save(saved.u8string(),error),error.c_str());
+    check(engine->open(saved.u8string(),error),error.c_str());
+    check(engine->snapshot().sequences[0].drum[0][first]&&engine->snapshot().sequences[1].audioRegions.size()==1,
+          "converted native project failed to reopen as KICK Lab");
+    std::ifstream originalFile(project,std::ios::binary);
+    check(std::string(std::istreambuf_iterator<char>(originalFile),{})==contents,
+          "native project source was modified");
+
+    auto missing=contents;
+    const std::string sourceName="Kick &amp; Bass.wav";
+    for(size_t pos=0;(pos=missing.find(sourceName,pos))!=std::string::npos;)
+        missing.replace(pos,sourceName.size(),"Missing.wav");
+    const auto broken=projectFolder/"broken.kickPrj";
+    write(broken,missing);
+    check(!engine->importKickProject(broken.u8string(),error,warnings,library.u8string())&&
+          error.find("WAV introuvable")!=std::string::npos&&error.find("Missing.wav")!=std::string::npos&&
+          engine->snapshot().sequences[0].drum[0][first],
+          "missing native audio changed the existing session");
+    write(broken,"<ROOT manufacturer=\"Musictribe\" version=\"0.1\"><SEQUENCES>");
+    check(!engine->importKickProject(broken.u8string(),error,warnings,library.u8string())&&
+          engine->snapshot().sequences[0].bars==65,
+          "malformed XML changed the existing session");
+}
+
 int main(int argc,char**argv){try{
     SurfaceState surface;
     check(surface.displays[0].parameterForKnob(3)==3,"left display Q-Link mapping failed");
@@ -1663,6 +1799,7 @@ int main(int argc,char**argv){try{
     testLoopHistory(dir);
     testPatternLoopPoints(dir);
     testLongPattern(dir);
+    if(argc>2)testKickProjectImport(dir,std::filesystem::u8path(argv[2]));
     testMelodicRecording(dir);
     testPolyphonicMelody(dir);
     testKeygroups(dir);

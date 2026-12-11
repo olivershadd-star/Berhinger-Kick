@@ -63,6 +63,7 @@ jobs:
           Copy-Item README.md,LIRE-MOI.html,NOTICES.txt,RESULTATS.txt,APERCU-MASCHINE-PLUS.png "$folder/"
           Copy-Item "../../docs/KICK-$version-Mode-emploi-FR.pdf" "$folder/"
           Copy-Item source/LICENSE "$folder/LICENSE"
+          Copy-Item source/vendor/tinyxml2/LICENSE.txt "$folder/TinyXML-2-LICENSE.txt"
           Compress-Archive -Path $folder -DestinationPath "$folder.zip" -Force
 
       - name: Publish Windows release
@@ -74,6 +75,10 @@ jobs:
           target_commitish: ${{ github.sha }}
           body: |
             Windows x64 portable build tested by GitHub Actions.
+
+            Version 1.8.0 preview imports Music Tribe KICK .kickPrj 0.1
+            projects, resolves referenced WAV files, and saves the result
+            as a separate .kicklab project.
 
             Version 1.7.0 preview supports up to 100 measures per pattern,
             direct measure navigation in SEQ and STEP, and keeps older project

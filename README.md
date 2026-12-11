@@ -8,6 +8,8 @@ Portage communautaire indépendant à partir du code source de Behringer KICK (M
 
 [**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.0.0/KickLab-Windows-x64-1.0.0.zip) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/raw/refs/heads/main/docs/KICK-1.0.0-Mode-emploi-FR.pdf) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.0.0) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
+La **1.8.0 preview** ajoute l’import des projets Music Tribe **.kickPrj** depuis **FILE**. Le résultat s’enregistre dans un fichier **.kicklab** distinct. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.8.0-preview)
+
 La **1.7.0 preview** porte les patterns de 1 à 100 mesures. **SÉQ → LONG.** règle la longueur et le compteur de mesure ouvre l’accès direct. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.7.0-preview)
 
 La **1.6.0 preview** reprend les enveloppes de voix KICK, ajoute le métronome avec décompte et les bornes de boucle par pattern, et étend le Looper à seize mesures avec annulation et rétablissement des prises. [Windows portable et guide PDF](https://github.com/olivershadd-star/Berhinger-Kick/releases/tag/v1.6.0-preview)
@@ -131,6 +133,8 @@ Ouvre **Gérer** dans le Browser ou fais un clic droit sur une ligne.
 Sur le **Master**, **MIX** indique le niveau de la somme des pistes avant le volume général. **PRE** indique le niveau avant le limiteur, **OUT** celui de la sortie et **LIMIT GR** la réduction de gain. Si **MIX** dépasse régulièrement 0 dBFS, baisse les pistes qui contribuent le plus au niveau et surveille **OUT**.
 
 ## Sauvegarde et export WAV
+
+Pour importer un original, ouvre **FILE → Ouvrir un projet KICK…** et sélectionne le fichier **.kickPrj** avec ses WAV accessibles. KICK Lab recherche les WAV référencés dans le dossier du projet et dans la bibliothèque `samples`. **Enregistrer** propose une copie **.kicklab**. Le guide indique les limites de conversion et les réglages natifs qui demandent une vérification.
 
 | Fichier | Commande dans FILE | Contenu |
 | --- | --- | --- |

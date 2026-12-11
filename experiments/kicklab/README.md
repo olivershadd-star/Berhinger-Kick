@@ -4,7 +4,7 @@
 
 Prototype communautaire indépendant utilisant le moteur **AudIO** et des effets **Airwindows** publiés dans [MusicTribeOpenSource/0700-AAM](https://github.com/MusicTribeOpenSource/0700-AAM).
 
-**1.7.0 preview** porte les patterns jusqu’à 100 mesures avec accès direct à une mesure en SÉQ et STEP. [Mode d’emploi de KICK 1.7.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.7.0-preview/KICK-1.7.0-Mode-emploi-FR.pdf)
+**1.8.0 preview** importe les fichiers Music Tribe **.kickPrj** par **FILE → Ouvrir un projet KICK…**. Une fois ouvert, **Enregistrer** propose le format **.kicklab**. [Mode d’emploi de KICK 1.8.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.8.0-preview/KICK-1.8.0-Mode-emploi-FR.pdf)
 
 **1.4.0 preview** ajoute les décalages d’Events, le Warp, le LFO des voix, les Programs assignables aux pistes et les retours FX. Le catalogue passe à 200 effets. [Mode d’emploi de KICK 1.4.0 preview (PDF)](https://github.com/olivershadd-star/Berhinger-Kick/releases/download/v1.4.0-preview/KICK-1.4.0-Mode-emploi-FR.pdf)
 

@@ -1,3 +1,7 @@
+KICK Lab 1.8.0 preview — Import des projets Music Tribe
+
+La suite ouvre les dix modèles et démos .kickPrj publiés. Le projet de test construit selon le schéma source vérifie les WAV déplacés, le son de la boucle, les notes, le tempo, le Song, un Program MIDI et une région Audio. La conversion en .kicklab est réouverte. Le test vérifie que le projet en cours survit à un XML tronqué ou à un WAV manquant.
+
 KICK Lab 1.7.0 preview — Patterns de 100 mesures
 
 La suite AudioEngine couvre la copie à la mesure 100, l’enregistrement d’un pad, les notes polyphoniques, l’automation, le tempo à la mesure, la boucle, le chaînage, la réouverture et l’export Song intégral. Le test de l’interface utilise les Q-Links de STEP, le changement de mesure et l’édition de la dernière mesure dans SÉQ.

@@ -1,15 +1,15 @@
 cmake_minimum_required(VERSION 3.16)
-project(KickLab VERSION 1.7.0 LANGUAGES CXX)
+project(KickLab VERSION 1.8.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Threads REQUIRED)
 add_library(kicklab_engine STATIC
-    src/engine.cpp src/sample_library.cpp
+    src/engine.cpp src/sample_library.cpp src/kick_project_import.cpp vendor/tinyxml2/tinyxml2.cpp
     src/airwindows_bank_1.cpp src/airwindows_bank_2.cpp src/airwindows_bank_3.cpp
     src/airwindows_bank_4.cpp src/airwindows_bank_5.cpp src/airwindows_bank_6.cpp
     src/airwindows_bank_7.cpp)
 target_include_directories(kicklab_engine PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../upstream/0700-AAM/AudIO/AudIO/airwindows/src")
-target_include_directories(kicklab_engine PUBLIC src PRIVATE vendor/AudIO)
+target_include_directories(kicklab_engine PUBLIC src PRIVATE vendor/AudIO vendor/tinyxml2)
 target_link_libraries(kicklab_engine PUBLIC Threads::Threads)
 if(WIN32)
     add_executable(KickLab WIN32 src/windows.cpp)
@@ -51,4 +51,5 @@ if(MINGW)
     target_link_options(KickLab-Test PRIVATE -static)
 endif()
 enable_testing()
-add_test(NAME AudioEngine COMMAND KickLab-Test ${CMAKE_CURRENT_BINARY_DIR}/test-output)
+add_test(NAME AudioEngine COMMAND KickLab-Test "${CMAKE_CURRENT_BINARY_DIR}/test-output"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../../upstream/0700-AAM/Kick")
