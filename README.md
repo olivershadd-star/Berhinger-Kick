@@ -6,7 +6,7 @@ Portage communautaire indépendant à partir du code source de Behringer KICK (M
 
 **Windows 10/11 x64 · Dernière version publiée : [consulter les releases](https://github.com/olivershadd-star/Berhinger-Kick/releases) · Sans installation**
 
-[**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases) · [**Télécharger le mode d’emploi (PDF)**](https://github.com/olivershadd-star/Berhinger-Kick/releases) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
+[**Télécharger KICK pour Windows**](https://github.com/olivershadd-star/Berhinger-Kick/releases) · [**Mode d’emploi PDF (dans la dernière release)**](https://github.com/olivershadd-star/Berhinger-Kick/releases) · [Notes de version](https://github.com/olivershadd-star/Berhinger-Kick/releases) · [Toutes les versions](https://github.com/olivershadd-star/Berhinger-Kick/releases)
 
 ## Sommaire
 
