@@ -8,6 +8,7 @@
 #include <mutex>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace lab {
 constexpr int Pads=16, Groups=8, Programs=16, PadLayers=4, PadColors=18, Steps=16, Block=256, Rate=48000, InsertSlots=4, InsertParameters=16;
@@ -82,7 +83,12 @@ struct InsertState {
 };
 struct SendReturn {
     double level=1.;
-    InsertState insert;
+    std::array<InsertState,InsertSlots> inserts{};
+    bool active()const {
+        return std::any_of(inserts.begin(),inserts.end(),[](const auto& insert){
+            return insert.effect!=InsertEffect::None&&!insert.bypass;
+        });
+    }
 };
 struct InsertEffectInfo {
     InsertEffect effect;
@@ -197,38 +203,12 @@ struct AudioRegion {
     int pad=0, step=0, length=1;
     double offset=0, level=1;
 };
-struct SequenceData {
-    std::string name;
-    // A pattern contains events only. Its sounds and pad settings live in the
-    // independently reusable Program referenced here.
-    int program=0;
-    int bars=1;
-    int swing=50;
-    double localTempo=0; // zero follows the project tempo
-    int signature=0;
-    std::array<double,MaxBars> barTempos{}; // a marker takes effect from its bar
-    PerformanceMode mode=PerformanceMode::Drum;
-    int sourcePad=12;
-    int rootNote=48;
-    ChordSettings chords;
-    std::array<std::array<bool,MaxSequenceSteps>,Pads> drum{};
+struct MelodyLane {
     std::array<int,MaxSequenceSteps> melody{};
-    std::array<std::array<StepEvent,MaxSequenceSteps>,Pads> drumEvents{};
     std::array<StepEvent,MaxSequenceSteps> melodyEvents{};
-    // Additional notes share the existing melody lane, sorted by step.
+    // Additional notes in the same step, sorted by step.
     std::vector<HarmonyNote> harmony;
-    std::vector<AudioRegion> audioRegions;
-    std::array<TrackData,Pads> tracks{};
-    std::array<TrackAutomation,Pads> trackAutomation{};
-    std::array<EffectAutomationLane,MaxEffectAutomationLanes> effectAutomation{};
-    SequenceData(){
-        melody.fill(-1);
-        for(int track=0;track<Pads;++track){tracks[track].name="Track "+std::to_string(track+1);tracks[track].sourcePad=track;}
-    }
-    TimeSignature meter()const { return TimeSignatures[signature]; }
-    bool activeStep(int step)const {
-        return step>=0&&step<bars*Steps&&step%Steps<meter().stepsPerBar();
-    }
+    MelodyLane(){melody.fill(-1);}
     auto harmonyAt(int step){
         return std::lower_bound(harmony.begin(),harmony.end(),step,
             [](const HarmonyNote& note,int target){return note.step<target;});
@@ -241,7 +221,7 @@ struct SequenceData {
         if(melody[step]>=0)visit(melody[step],melodyEvents[step]);
         for(auto it=harmonyAt(step);it!=harmony.end()&&it->step==step;++it)visit(it->note,it->event);
     }
-    template<class Sequence> static auto findMelodyEvent(Sequence& sequence,int step,int note)
+    template<class Lane> static auto findMelodyEvent(Lane& sequence,int step,int note)
         -> decltype(&sequence.melodyEvents[step]){
         if(sequence.melody[step]>=0&&(note<0||sequence.melody[step]==note))return &sequence.melodyEvents[step];
         for(auto it=sequence.harmonyAt(step);it!=sequence.harmony.end()&&it->step==step;++it)
@@ -271,6 +251,82 @@ struct SequenceData {
         }
         return false;
     }
+    int clear(int first,int end){
+        const auto firstNote=harmonyAt(first),lastNote=harmonyAt(end);
+        int count=int(lastNote-firstNote);
+        harmony.erase(firstNote,lastNote);
+        for(int step=first;step<end;++step){
+            if(melody[step]>=0)++count;
+            melody[step]=-1;
+            melodyEvents[step]={};
+        }
+        return count;
+    }
+    void copyBarFrom(const MelodyLane& source,int first,int destination){
+        if(this==&source&&first==destination)return;
+        std::vector<HarmonyNote> extra(source.harmonyAt(first),source.harmonyAt(first+Steps));
+        for(auto& note:extra)note.step+=destination-first;
+        const auto startNotes=harmonyAt(destination);
+        const auto endNotes=harmonyAt(destination+Steps);
+        const auto insertion=harmony.erase(startNotes,endNotes);
+        harmony.insert(insertion,extra.begin(),extra.end());
+        std::copy_n(source.melody.begin()+first,Steps,melody.begin()+destination);
+        std::copy_n(source.melodyEvents.begin()+first,Steps,melodyEvents.begin()+destination);
+    }
+};
+struct TrackMelodyLane {
+    int track=0;
+    MelodyLane notes;
+};
+struct SequenceData : MelodyLane {
+    std::string name;
+    // A pattern contains events only. Its sounds and pad settings live in the
+    // independently reusable Program referenced here.
+    int program=0;
+    int bars=1;
+    int swing=50;
+    double localTempo=0; // zero follows the project tempo
+    int signature=0;
+    std::array<double,MaxBars> barTempos{}; // a marker takes effect from its bar
+    PerformanceMode mode=PerformanceMode::Drum;
+    int sourcePad=12;
+    int rootNote=48;
+    ChordSettings chords;
+    std::array<std::array<bool,MaxSequenceSteps>,Pads> drum{};
+    std::array<std::array<StepEvent,MaxSequenceSteps>,Pads> drumEvents{};
+    // A project made before KICKLAB 28 keeps the base MelodyLane. Additional
+    // lanes only allocate storage when a track is explicitly edited.
+    int editMelodyTrack=-1;
+    std::vector<TrackMelodyLane> trackMelodies;
+    std::vector<AudioRegion> audioRegions;
+    std::array<TrackData,Pads> tracks{};
+    std::array<TrackAutomation,Pads> trackAutomation{};
+    std::array<EffectAutomationLane,MaxEffectAutomationLanes> effectAutomation{};
+    SequenceData(){
+        for(int track=0;track<Pads;++track){tracks[track].name="Track "+std::to_string(track+1);tracks[track].sourcePad=track;}
+    }
+    TimeSignature meter()const { return TimeSignatures[signature]; }
+    bool activeStep(int step)const {
+        return step>=0&&step<bars*Steps&&step%Steps<meter().stepsPerBar();
+    }
+    const MelodyLane* melodyLane(int track)const{
+        if(track<0)return this;
+        const auto found=std::find_if(trackMelodies.begin(),trackMelodies.end(),[&](const auto& lane){return lane.track==track;});
+        return found==trackMelodies.end()?nullptr:&found->notes;
+    }
+    MelodyLane* melodyLane(int track){
+        return const_cast<MelodyLane*>(std::as_const(*this).melodyLane(track));
+    }
+    MelodyLane& ensureMelodyLane(int track){
+        if(auto* lane=melodyLane(track))return *lane;
+        return trackMelodies.emplace_back(TrackMelodyLane{track,{}}).notes;
+    }
+    const MelodyLane& editMelody()const {
+        if(auto* lane=melodyLane(editMelodyTrack))return *lane;
+        return *this;
+    }
+    MelodyLane& editMelody(){return ensureMelodyLane(editMelodyTrack);}
+    int melodySourceTrack()const{return editMelodyTrack<0?sourcePad:editMelodyTrack;}
 };
 struct SongStep {
     int sequence=0;
@@ -401,6 +457,7 @@ public:
     void setGroup(int group);
     void setPerformanceMode(PerformanceMode mode);
     void setMelodicSourcePad(int pad);
+    bool selectMelodyTrack(int track);
     void setRootNote(int note);
     void setChordSettings(ChordSettings settings);
     void selectTrack(int track);
@@ -413,8 +470,9 @@ public:
     bool assignTrackProgram(int track,int program,int sourcePad);
     void setTrackSend(int track,int bus,double level);
     void setReturnLevel(int bus,double level);
-    void setReturnEffect(int bus,InsertEffect effect);
-    void setReturnParameter(int bus,int parameter,double value);
+    void setReturnEffect(int bus,InsertEffect effect,int slot=0);
+    void setReturnParameter(int bus,int parameter,double value,int slot=0);
+    void setReturnBypass(int bus,int slot,bool bypass);
     void setTrackAutomationPoint(int track,int absoluteStep,TrackAutomationParameter parameter,double value);
     void clearTrackAutomationPoint(int track,int absoluteStep,TrackAutomationParameter parameter);
     void clearTrackAutomation(int track,TrackAutomationParameter parameter);

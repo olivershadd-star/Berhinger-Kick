@@ -80,3 +80,12 @@ Le placement hors grille, le Warp en temps réel, la modulation des voix et les 
 | Airwindows | [Catalogue original](../upstream/0700-AAM/AudIO/AudIO/airwindows/Airwindopedia.txt) | 200 processeurs, avec les anciens identifiants d’effets préservés. |
 
 KICKLAB 27 mémorise les nouveaux réglages du projet. KICKKIT 7 conserve le Warp et le LFO du kit. Les formats précédents restent lisibles. Le port conserve la sortie stéréo WinMM et la surface Windows. Les réglages de routage se trouvent sur **Shift + Scene**.
+
+## 1.5.0 preview
+
+| Fonction | Référence dans KICK | Comportement dans le port Windows |
+| --- | --- | --- |
+| Notes par piste | [MTTrack](../upstream/0700-AAM/Kick/modules/engine/audio_engine/engine/mt_audio_track.cpp) | Dans **Shift + Scene**, choisis une piste sur A puis **Notes piste**. Keyboard, Chords, REC, Step et List Edit utilisent cette piste. Les autres mélodies continuent de jouer avec leurs Programs et leurs réglages de mixage. La copie de mesure emporte les notes de toutes les pistes. |
+| Chaînes de retours | [DawInserts](../upstream/0700-AAM/AudIO/AudIO/Daw/DawInserts.h) | Quatre inserts en série sur chacun des quatre retours stéréo. L’écran B sélectionne le retour et le slot puis règle ses paramètres. Chaque effet a un bypass indépendant. |
+
+Les projets **KICKLAB 28** mémorisent la piste mélodique en édition, les notes et les chaînes de retours. En ouvrant un projet de la 1.4.0, l’ancienne mélodie est accessible via **Notes pattern** et l’effet d’un retour se retrouve dans le slot 1. Le catalogue contient 200 effets Airwindows.

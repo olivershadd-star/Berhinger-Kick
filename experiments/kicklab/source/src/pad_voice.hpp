@@ -213,10 +213,14 @@ struct PadEffects : public AudIO::DawInserts {
             for(int parameter=0;parameter<count;++parameter)setEffectParameter(slot,parameter,float(edit.inserts[slot].parameters[parameter]));
         }
     }
-    int tailBlocks()const {
+    int tailBlocks(bool serial=false)const {
         int result=32;
-        for(auto type:types)if(type!=lab::InsertEffect::None)
-            result=std::max(result,lab::insertEffectCatalog()[int(type)-1].tailBlocks);
+        for(int slot=0;slot<lab::InsertSlots;++slot){
+            const auto type=types[slot];
+            if(type==lab::InsertEffect::None||(serial&&isEffectBypassed(slot)))continue;
+            const int tail=lab::insertEffectCatalog()[int(type)-1].tailBlocks;
+            result=serial?result+tail:std::max(result,tail);
+        }
         return result;
     }
     void render(AudIO::Buffer<float>& buffer){process(buffer);}

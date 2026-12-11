@@ -1,3 +1,7 @@
+KICK Lab 1.5.0 preview — Pistes mélodiques et chaînes de retours
+
+La suite AudioEngine vérifie deux pistes mélodiques jouées simultanément, leur mute indépendant, la copie de mesure, les durées de deux notes identiques enregistrées sur des pistes distinctes et la sauvegarde du projet. Elle vérifie aussi le quatrième insert d’un retour, son bypass et la lecture du projet avec les mêmes réglages après réouverture.
+
 KICK Lab 1.4.0 preview — Timing et routage
 
 La suite AudioEngine vérifie les 200 effets Airwindows, les départs de notes avancées ou retardées, le Warp sur une sinusoïde, le LFO de panoramique, la lecture simultanée de deux Programs, les quatre retours et la réouverture des nouveaux réglages. Windows portable est compilé et testé par le workflow de la release. Le répertoire upstream a été vérifié sur 3 183 fichiers.

@@ -314,9 +314,9 @@ public:
         if(type!=0x90||velocity==0)return;
         const auto snapshot=engine.snapshot();
         const auto& sequence=snapshot.sequences[snapshot.sequence];
-        int pad=sequence.sourcePad;
+        int pad=sequence.melodySourceTrack();
         if(sequence.mode==lab::PerformanceMode::Drum){
-            pad=selected;
+            if(sequence.editMelodyTrack<0)pad=selected;
             engine.setPerformanceMode(lab::PerformanceMode::Chromatic);
             engine.setMelodicSourcePad(pad);
             markProjectDirty();
@@ -375,7 +375,7 @@ public:
         case T::Soft9:case T::Soft10:case T::Soft11:case T::Soft12:case T::Soft13:case T::Soft14:case T::Soft15:case T::Soft16:if(pressed){const int soft=target-int(T::Soft9);activateSurfaceSoft(soft/4,soft%4,1);}break;
         case T::GroupA:case T::GroupB:case T::GroupC:case T::GroupD:case T::GroupE:case T::GroupF:case T::GroupG:case T::GroupH:if(pressed)selectGroupBlock(target-int(T::GroupA));break;
         case T::PadMode:if(pressed){padMode=0;engine.setTrackProgram(stepTrack,lab::ProgramType::Drum);engine.setPerformanceMode(lab::PerformanceMode::Drum);markProjectDirty();status=L"MIDI — Pad Mode.";}break;
-        case T::Keyboard:if(pressed){padMode=1;selectTrack(selected);engine.setTrackProgram(stepTrack,lab::ProgramType::Keygroup);engine.setMelodicSourcePad(selected);engine.setPerformanceMode(lab::PerformanceMode::Chromatic);markProjectDirty();status=L"MIDI — Keyboard : joue une hauteur puis passe sur Step pour la séquencer.";}break;
+        case T::Keyboard:if(pressed)enterKeyboardMode();break;
         case T::Chords:if(pressed)showSurfaceChords(surface.focusedDisplay);break;
         case T::Step:if(pressed)enterStepMode();break;
         case T::Pattern:if(pressed)showSurfaceNextSequence(surface.focusedDisplay);break;
@@ -636,8 +636,8 @@ public:
         velocity=inputVelocity(velocity);
         if(snapshot.noteRepeat){
             syncRepeatMode(true);
-            startLiveArpeggio(held,sequence.sourcePad,notes,velocity);
-        }else startLiveMelody(held,sequence.sourcePad,notes,sequence.rootNote,velocity);
+            startLiveArpeggio(held,sequence.melodySourceTrack(),notes,velocity);
+        }else startLiveMelody(held,sequence.melodySourceTrack(),notes,sequence.rootNote,velocity);
     }
     int melodicMidiPad(int channel,int note)const{
         const auto begin=midiPads.begin()+padGroup*lab::SurfacePads,end=begin+lab::SurfacePads;
@@ -652,7 +652,7 @@ public:
         if(module==lab::DisplayModule::Song){songChoice=p;status=L"Song : séquence "+number(p+1)+L" prête à être ajoutée.";flashed[p]=GetTickCount64()+180;return;}
         const auto& sequence=snapshot.sequences[snapshot.sequence];
         const bool clips=snapshot.programs[snapshot.program].type==lab::ProgramType::Clip;
-        if(!clips&&(padMode==1||padMode==2)&&sequence.mode!=lab::PerformanceMode::Drum){
+        if((!clips||sequence.editMelodyTrack>=0)&&(padMode==1||padMode==2)&&sequence.mode!=lab::PerformanceMode::Drum){
             stepTrack=p;
             const auto notes=padMode==2?lab::chordForPad(sequence,p):lab::MelodyNotes{engine.performanceNote(p),-1,-1,-1};
             LiveKeys tap;
@@ -774,7 +774,7 @@ public:
         const int clientY=std::clamp(designY*std::max(1,height)/DesignHeight,0,std::max(0,height-1));
         PostMessageW(window,WM_LBUTTONDBLCLK,MK_LBUTTON,MAKELPARAM(clientX,clientY));
     }
-    static constexpr int InteractionSmokeSteps=32;
+    static constexpr int InteractionSmokeSteps=33;
     void smokeTestMidiAutomation(){
         using T=lab::MidiCommandTarget;
         const auto savedCommands=midiCommands;
@@ -1104,6 +1104,30 @@ public:
            sequence.drumEvents[0][state->viewBar*lab::Steps+eventStep].timingOffset!=-25)smokeFailed=true;
     }
 
+    void smokeTestMelodyTracksAndReturnChain(){
+        showSurfaceRouting();
+        engine.setViewBar(0);
+        const auto notes=routingNotesBox();
+        selectTrack(0);
+        click(notes.x+notes.w/2,notes.y+notes.h/2,false);
+        if(!engine.insertStepEvent(60,0,true))smokeFailed=true;
+        selectTrack(1);
+        click(notes.x+notes.w/2,notes.y+notes.h/2,false);
+        if(!engine.insertStepEvent(64,0,true))smokeFailed=true;
+
+        routingBus=0;
+        engine.setReturnEffect(0,lab::InsertEffect::PurestGain,3);
+        const auto slot=returnInsertBox(3);
+        click(slot.x+slot.w/2,slot.y+slot.h/2,true);
+        auto state=std::make_unique<lab::Snapshot>();
+        engine.snapshotInto(*state);
+        const auto& sequence=state->sequences[state->sequence];
+        const auto* first=sequence.melodyLane(0);
+        const auto* second=sequence.melodyLane(1);
+        if(sequence.editMelodyTrack!=1||!first||!second||!first->melodyEvent(0,60)||
+           !second->melodyEvent(0,64)||routingSlot!=3||!state->returns[0].inserts[3].bypass)smokeFailed=true;
+    }
+
     void advanceInteractionSmokeTest(){
         // Exercise the real Win32 mouse route rather than merely opening the
         // window. This catches regressions in hit testing, Pad/KICK switching,
@@ -1165,6 +1189,7 @@ public:
         case 29:smokeTestExternalBrowser();break;
         case 30:smokeTestCustomQLinks();break;
         case 31:smokeTestTimingAndRouting();break;
+        case 32:smokeTestMelodyTracksAndReturnChain();break;
         default:break;
         }
         if(!failedBefore&&smokeFailed)smokeTrace<<"Assertion failed at step "<<(smokeStep-1)<<std::endl;

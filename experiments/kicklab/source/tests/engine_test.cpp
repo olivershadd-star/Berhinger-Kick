@@ -1230,6 +1230,103 @@ void testTrackRoutingAndReturns(const std::filesystem::path& directory){
     const auto restored=render();
     check(std::abs(restored[0]-summed[0])<.001&&std::abs(restored[1]-summed[1])<.001,
           "project did not reproduce the saved track routes and returns");
+    engine.setReturnEffect(2,InsertEffect::PurestGain,3);
+    engine.setReturnParameter(2,0,.4,3);
+    const auto chained=render();
+    check(chained[0]<restored[0]&&chained[0]>dry[0],"the fourth return insert was not in the audio chain");
+    engine.setReturnBypass(2,3,true);
+    const auto bypassed=render();
+    check(std::abs(bypassed[0]-restored[0])<.001,"bypassing the fourth insert disabled the first one");
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    const auto insert=engine.snapshot().returns[2].inserts[3];
+    check(insert.effect==InsertEffect::PurestGain&&insert.bypass&&insert.parameters[0]==.4,
+          "project lost the fourth return insert or its controls");
+    engine.setReturnBypass(2,3,false);
+    const auto restoredChain=render();
+    check(std::abs(restoredChain[0]-chained[0])<.001,"reopened return chain changed its sound");
+}
+
+void testIndependentMelodyTracks(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto sample=(directory/"melodic-tracks.wav").u8string();
+    wav(sample,Rate,1,Rate,240,6000);
+    check(engine.load(0,sample,error),error.c_str());
+    const int second=engine.createProgram("Second melody");
+    check(second>=0&&engine.assignProgramToSequence(1,second),"cannot create the second melody Program");
+    engine.selectSequence(1);
+    check(engine.load(5,sample,error),error.c_str());
+    engine.selectSequence(0);
+    check(engine.assignTrackProgram(1,second,5),"cannot route the second melody Program");
+    engine.setTrackPan(0,-1);
+    engine.setTrackPan(1,1);
+    engine.setPerformanceMode(PerformanceMode::Chromatic);
+    engine.setRootNote(60);
+    check(engine.insertStepEvent(55,4,true),"cannot create a legacy melody");
+    check(engine.selectMelodyTrack(0),"cannot select notes on track 1");
+    check(engine.insertStepEvent(60,0,true)&&engine.insertStepEvent(64,0,true),
+          "cannot make a chord on track 1");
+    check(engine.selectMelodyTrack(1)&&engine.insertStepEvent(67,0,true),
+          "cannot place notes on track 2");
+    StepEvent shifted;
+    shifted.velocity=84;
+    shifted.timingOffset=25;
+    engine.setStepEvent(1,0,shifted,true,67);
+    check(engine.moveStepEvent(1,0,69,1,true,67),"cannot move a note on track 2");
+    check(engine.insertStepEvent(72,0,true),"cannot add the second Program at the first step");
+    const auto measure=[&]{
+        engine.stop();
+        engine.setPlaying(true);
+        std::array<float,Block*2> output{};
+        engine.render(output.data());
+        std::array<double,2> energy{};
+        for(int i=0;i<Block;++i)for(int channel=0;channel<2;++channel)energy[channel]+=std::abs(output[i*2+channel]);
+        return energy;
+    };
+    const auto together=measure();
+    check(together[0]>1&&together[1]>1,"both melodic Programs did not play together");
+    engine.setTrackMute(1,true);
+    const auto muted=measure();
+    check(muted[0]>1&&muted[1]<.0001,"muting one lane did not isolate the other");
+    engine.stop();
+    engine.setTrackMute(1,false);
+    check(engine.copyBar(0,0,0,1),"cannot duplicate a bar with separate melodies");
+    check(engine.clearBar(0,0),"cannot clear the first measure with separate melodies");
+    const auto path=(directory/"melody-tracks.kicklab").u8string();
+    check(engine.save(path,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(path,error),error.c_str());
+    {
+        const auto snapshot=engine.snapshot();
+        const auto& sequence=snapshot.sequences[0];
+        const auto* first=sequence.melodyLane(0);
+        const auto* other=sequence.melodyLane(1);
+        check(sequence.editMelodyTrack==1&&first&&other,"project lost independent lanes or the selected lane");
+        const auto* moved=other->melodyEvent(Steps+1,69);
+        check(!first->melodyEvent(0,60)&&first->melodyEvent(Steps,60)&&first->melodyEvent(Steps,64)&&
+              other->melodyEvent(Steps,72)&&moved&&moved->timingOffset==25&&moved->velocity==84&&
+              sequence.melodyEvent(Steps+4,55),"copy or reload lost notes or changed the legacy melody");
+    }
+    engine.setPlaying(true);
+    std::array<float,Block*2> block{};
+    engine.render(block.data());
+    check(engine.selectMelodyTrack(0),"cannot select track 1 for live recording");
+    const auto first=engine.pressMelody(0,65,60,91,16,true);
+    check(engine.selectMelodyTrack(1),"cannot switch record track while a note is held");
+    const auto other=engine.pressMelody(1,65,60,81,16,true);
+    check(first&&other&&first.step==other.step&&first.id!=other.id,"the same pitch could not be recorded on both tracks");
+    for(int count=0;count<48;++count)engine.render(block.data());
+    engine.releaseMelody(first);
+    for(int count=0;count<24;++count)engine.render(block.data());
+    engine.releaseMelody(other);
+    const auto recorded=engine.snapshot();
+    const auto& sequence=recorded.sequences[0];
+    const auto* one=sequence.melodyLane(0)->melodyEvent(first.step,65);
+    const auto* two=sequence.melodyLane(1)->melodyEvent(other.step,65);
+    check(one&&two&&one->velocity==91&&two->velocity==81&&one->length==2&&two->length==3,
+          "notes with the same pitch shared a record gate or velocity");
 }
 
 int main(int argc,char**argv){try{
@@ -1270,6 +1367,7 @@ int main(int argc,char**argv){try{
     testCustomQLinks(dir);
     testMicroTimingAndWarp(dir);
     testTrackRoutingAndReturns(dir);
+    testIndependentMelodyTracks(dir);
     testMelodicRecording(dir);
     testPolyphonicMelody(dir);
     testKeygroups(dir);
