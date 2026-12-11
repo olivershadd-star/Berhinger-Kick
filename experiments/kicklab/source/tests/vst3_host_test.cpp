@@ -108,8 +108,31 @@ int main(int argc,char** argv){
         require(view->isPlatformTypeSupported(kPlatformTypeHWND)==kResultTrue&&
                 view->attached(parent,kPlatformTypeHWND)==kResultOk,"The KICK editor did not attach.");
         ViewRect rect{0,0,1000,600};
-        require(view->onSize(&rect)==kResultOk&&FindWindowExW(parent,nullptr,L"KickLabVst3Surface",nullptr),
-                "The plug-in did not embed KICK's existing Windows interface.");
+        require(view->onSize(&rect)==kResultOk,"The host could not resize the editor.");
+        HWND child=FindWindowExW(parent,nullptr,L"KickLabVst3Surface",nullptr);
+        require(child!=nullptr,"The plug-in did not embed KICK's existing Windows interface.");
+        audio->setProcessing(false);
+        audio->setProcessing(true);
+        data.numSamples=511;
+        require(audio->process(data)==kResultOk,"KICK could not restart processing.");
+        const auto click=[&](int x,int y){
+            const auto location=MAKELPARAM(x*rect.getWidth()/1600,y*rect.getHeight()/900);
+            SendMessageW(child,WM_LBUTTONDOWN,MK_LBUTTON,location);
+            SendMessageW(child,WM_LBUTTONUP,0,location);
+        };
+        click(832,436); // PAD MODE
+        click(832,788); // Pad 1
+        bool audible=false;
+        for(int pass=0;pass<4;++pass){
+            clock.projectTimeSamples+=data.numSamples;
+            clock.projectTimeMusic=double(clock.projectTimeSamples)*clock.tempo/(60.*clock.sampleRate);
+            require(audio->process(data)==kResultOk,"KICK could not render the editor's pad trigger.");
+            audible|=std::any_of(left.begin(),left.end(),[](float s){return std::abs(s)>.02f;});
+        }
+        require(audible,"Clicking a pad did not produce audio in the DAW.");
+        click(216,345); // SÉQ
+        click(873,525); // Toggle a drum step
+        click(136,345); // Return to KICK
         require(view->removed()==kResultOk,"The editor could not detach.");
         DestroyWindow(parent);
         view=nullptr;

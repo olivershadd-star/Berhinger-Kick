@@ -56,6 +56,7 @@ add_custom_command(TARGET KickLabVST3 POST_BUILD
         "${kick_bundle}/Contents/Resources/VST3-SDK-LICENSE.txt"
     VERBATIM)
 add_executable(KickLab-VST3-Host-Test tests/vst3_host_test.cpp
+    "${SDK_ROOT}/public.sdk/source/common/memorystream.cpp"
     "${SDK_ROOT}/public.sdk/source/vst/hosting/module_win32.cpp")
 target_link_libraries(KickLab-VST3-Host-Test PRIVATE sdk_hosting sdk_common user32)
 target_compile_definitions(KickLab-VST3-Host-Test PRIVATE UNICODE _UNICODE)
