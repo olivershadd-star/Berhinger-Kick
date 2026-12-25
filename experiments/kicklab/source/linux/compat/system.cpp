@@ -277,7 +277,8 @@ MMRESULT waveOutGetDevCapsW(UINT_PTR,WAVEOUTCAPSW* caps,UINT){
 MMRESULT waveOutOpen(HWAVEOUT* out,UINT,const WAVEFORMATEX* format,DWORD_PTR event,DWORD_PTR,DWORD){
     const auto name=audioDevice();auto device=std::make_unique<WaveOut>();
     device->done=reinterpret_cast<Event*>(event);device->rate=int(format->nSamplesPerSec);device->frameBytes=format->nBlockAlign;
-    if(name.rfind("raw:",0)==0){device->file=std::fopen(name.c_str()+4,"wb");if(!device->file)return MMSYSERR_NODRIVER;}
+    if(name.rfind("raw:",0)==0){// KICK reopens its output when a project changes: keep one recording.
+        static bool started=false;device->file=std::fopen(name.c_str()+4,std::exchange(started,true)?"ab":"wb");if(!device->file)return MMSYSERR_NODRIVER;}
     else if(name!="none"){
         if(!alsa().ready||alsa().open(&device->pcm,name.c_str(),0,0)<0)return MMSYSERR_NODRIVER;
         if(alsa().setup(device->pcm,2,3,format->nChannels,format->nSamplesPerSec,1,12000)<0){alsa().close(device->pcm);return WAVERR_BADFORMAT;}
