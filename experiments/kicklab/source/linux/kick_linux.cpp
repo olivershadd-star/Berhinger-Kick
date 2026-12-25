@@ -412,7 +412,11 @@ private:
     std::string runFiles(const compat::FileRequest& request){
         if(!interactive)return {};
         std::error_code ec;fs::path folder=request.directory;
-        if(folder.empty()||!fs::is_directory(folder,ec))folder=request.save?app.base:app.library;
+        if(folder.empty()||!fs::is_directory(folder,ec)){
+            // Samples have their own folder. Projects are saved beside it.
+            const bool wave=std::find(request.extensions.begin(),request.extensions.end(),L".wav")!=request.extensions.end();
+            folder=(wave&&!request.save)||request.folder?app.library:app.base;
+        }
         if(request.save){
             auto name=fs::path(request.suggested).filename().stem().wstring();
             if(name.empty()){const auto now=std::time(nullptr);std::tm local{};localtime_r(&now,&local);wchar_t text[32];std::wcsftime(text,32,L"KICK %Y-%m-%d %Hh%M",&local);name=text;}
