@@ -1,0 +1,43 @@
+name: KICK Lab Linux
+on:
+  push:
+    paths:
+      - 'experiments/kicklab/source/**'
+      - '.github/workflows/kicklab-linux.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  linux:
+    # Ubuntu 22.04 has the glibc of Maschine+ (2.35).
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S experiments/kicklab/source -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 4
+      - name: Test
+        run: |
+          ulimit -s unlimited
+          ctest --test-dir build -j3 --output-on-failure
+      - name: Check what the program needs from the system
+        run: |
+          objdump -p build/KickLab-Linux | grep NEEDED
+          newest=$(objdump -T build/KickLab-Linux | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)
+          echo "$newest"
+          test "$(printf '%s\nGLIBC_2.35\n' "$newest" | sort -V | tail -1)" = GLIBC_2.35
+      - name: Assemble
+        run: |
+          mkdir -p dist/KickLab
+          strip -o dist/KickLab/KickLab-Linux build/KickLab-Linux
+          cp -r experiments/kicklab/source/demo-kit experiments/kicklab/source/LICENSE dist/KickLab/
+          cp experiments/kicklab/source/linux/README.md dist/KickLab/
+          cp experiments/kicklab/source/linux/fonts/LICENSE-Apache-2.0.txt dist/KickLab/OpenSans-LICENSE.txt
+          cp build/linux-controls/displays.png dist/KickLab/
+          tar -C dist -czf KickLab-Linux-x86_64.tar.gz KickLab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KickLab-Linux-x86_64
+          path: KickLab-Linux-x86_64.tar.gz

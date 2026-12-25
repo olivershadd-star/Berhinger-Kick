@@ -21,6 +21,17 @@ if(WIN32)
     add_custom_command(TARGET KickLab POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/demo-kit $<TARGET_FILE_DIR:KickLab>/demo-kit)
 endif()
+# The same application on two 480x272 displays, for Linux and Maschine+.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(KickLab-Linux linux/kick_linux.cpp linux/compat/draw.cpp linux/compat/system.cpp)
+    target_include_directories(KickLab-Linux PRIVATE linux/compat)
+    target_compile_definitions(KickLab-Linux PRIVATE KICK_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/linux/fonts" KICKLAB_VERSION=L"${PROJECT_VERSION}")
+    target_link_libraries(KickLab-Linux PRIVATE kicklab_engine ${CMAKE_DL_LIBS})
+    set_property(SOURCE linux/compat/draw.cpp APPEND PROPERTY OBJECT_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/linux/fonts/OpenSans-Regular.ttf;${CMAKE_CURRENT_SOURCE_DIR}/linux/fonts/OpenSans-Semibold.ttf")
+    add_custom_command(TARGET KickLab-Linux POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_CURRENT_SOURCE_DIR}/demo-kit $<TARGET_FILE_DIR:KickLab-Linux>/demo-kit)
+endif()
 if(MSVC)
     target_compile_options(kicklab_engine PRIVATE /utf-8)
     target_compile_definitions(kicklab_engine PRIVATE _CRT_SECURE_NO_WARNINGS)
@@ -53,6 +64,12 @@ endif()
 enable_testing()
 add_test(NAME AudioEngine COMMAND KickLab-Test "${CMAKE_CURRENT_BINARY_DIR}/test-output"
     "${CMAKE_CURRENT_SOURCE_DIR}/../../../upstream/0700-AAM/Kick")
+if(TARGET KickLab-Linux)
+    add_test(NAME LinuxInteraction COMMAND KickLab-Linux --smoke-test)
+    set_tests_properties(LinuxInteraction PROPERTIES ENVIRONMENT "KICK_AUDIO=none")
+    add_test(NAME LinuxControls COMMAND "${CMAKE_CURRENT_SOURCE_DIR}/linux/tests/controls.sh"
+        $<TARGET_FILE:KickLab-Linux> "${CMAKE_CURRENT_SOURCE_DIR}/demo-kit" "${CMAKE_CURRENT_BINARY_DIR}/linux-controls")
+endif()
 
 option(KICK_BUILD_VST3 "Build the KICK Lab Windows VST3 instrument" OFF)
 if(KICK_BUILD_VST3)

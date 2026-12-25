@@ -92,7 +92,11 @@ private:
         // Two engine blocks per waveOut buffer halves the former ~85 ms queue
         // while retaining four buffers for stability on ordinary Windows
         // drivers. This keeps Maschine pad audition and live recording usable.
+#ifdef _WIN32
         constexpr int Frames=lab::Block*2, Buffers=4;
+#else
+        constexpr int Frames=lab::Block, Buffers=3; // ALSA wakes on time
+#endif
         WAVEFORMATEX fmt{};fmt.wFormatTag=WAVE_FORMAT_PCM;fmt.nChannels=2;fmt.nSamplesPerSec=lab::Rate;fmt.wBitsPerSample=16;fmt.nBlockAlign=4;fmt.nAvgBytesPerSec=lab::Rate*4;
         HWAVEOUT device{};MMRESULT result=waveOutOpen(&device,id,&fmt,reinterpret_cast<DWORD_PTR>(ready),0,CALLBACK_EVENT);
         if(result){error=result;if(task)AvRevertMmThreadCharacteristics(task);CloseHandle(ready);return;}
