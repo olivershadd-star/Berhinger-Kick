@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #include "engine.hpp"
+#include "host_audio.hpp"
+#include <sstream>
 #include "sample_library.hpp"
 #include "audio_queue.hpp"
 #include "control_surface.hpp"
@@ -184,6 +186,23 @@ void testSampleEditor(const std::filesystem::path& dir){
     check(std::abs(wavSample(fadeOut,100)-expected(100))<.001&&wavSample(fadeOut,299,1)==0&&
           std::abs(wavSample(fadeOut,300)-expected(300))<.001,
           "fade out did not reach silence at the selection end");
+    check(engine.undoSampleEdit(pad,error),error.c_str());
+    check(engine.editSample(pad,SampleEditAction::Normalize,edits.u8string(),error),error.c_str());
+    const auto normalized=readBytes(engine.snapshot().paths[pad]);
+    check(std::abs(wavSample(normalized,299)-.99)<.001&&
+          std::abs(wavSample(normalized,300)-expected(300))<.001,"normalization escaped the selection");
+    check(engine.undoSampleEdit(pad,error),error.c_str());
+    check(engine.editSample(pad,SampleEditAction::Silence,edits.u8string(),error),error.c_str());
+    const auto silenced=readBytes(engine.snapshot().paths[pad]);
+    check(wavSample(silenced,150)==0&&std::abs(wavSample(silenced,99)-expected(99))<.001,
+          "silence altered audio outside the markers");
+    check(engine.undoSampleEdit(pad,error),error.c_str());
+    check(engine.editSample(pad,SampleEditAction::DeleteRegion,edits.u8string(),error),error.c_str());
+    const auto deleted=readBytes(engine.snapshot().paths[pad]);
+    check(deleted.size()==56+200*8&&std::abs(wavSample(deleted,100)-expected(300))<.001,
+          "delete removed the wrong frames");
+    check(engine.undoSampleEdit(pad,error),error.c_str());
+    check(engine.load(pad,finalPath,error,true),error.c_str());
     check(readBytes(original)==originalBytes,"sample editor modified the source WAV");
     const auto kit=(dir/"editor.kickkit").u8string();
     check(engine.saveKit(kit,library.u8string(),error),error.c_str());
@@ -199,6 +218,330 @@ void testSampleEditor(const std::filesystem::path& dir){
     check(engine.snapshot().active[pad]||
           std::any_of(block,block+Block*2,[](float sample){return std::abs(sample)>1e-6f;}),
           "pattern could not play its edited sample after reopening the kit");
+}
+
+void testTempoAndStretch(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto dir=directory/"tempo";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir);
+    const auto source=(dir/"Tone_120BPM.wav").u8string();
+    wav(source,Rate,2,Rate,440,12000);
+    check(engine.load(0,source,error),error.c_str());
+    check(engine.splitSampleRegion(0,SampleSplitMode::Beat,8,(dir/"eighths").u8string(),error)==4,
+          "source-tempo slice count is incorrect");
+    for(const auto& item:std::filesystem::directory_iterator(dir/"eighths"))
+        check(std::filesystem::file_size(item)==56+(Rate/4)*8,"source-tempo slice size is incorrect");
+    std::vector<int16_t> hits(Rate);
+    for(int frame:{0,Rate/4,Rate/2})
+        std::fill_n(hits.begin()+frame,100,20000);
+    const auto attacks=engine.saveInputCapture(hits,1,dir.u8string(),error);
+    check(!attacks.empty()&&engine.load(1,attacks,error),error.c_str());
+    check(engine.splitSampleRegion(1,SampleSplitMode::Threshold,24,(dir/"attacks").u8string(),error)==3,
+          "attack detection missed or invented a transient");
+
+    engine.setLocalTempoEnabled(true);
+    engine.setPlaybackTempo(90);
+    check(engine.editSample(0,SampleEditAction::StretchToTempo,(dir/"edits").u8string(),error),error.c_str());
+    const auto stretched=engine.snapshot().paths[0];
+    check(engine.snapshot().edits[0].sourceBpm==90,"stretched sample kept the old BPM");
+    std::ifstream pcm(std::filesystem::u8path(stretched),std::ios::binary);
+    pcm.seekg(56);
+    std::array<float,2> frame{};
+    float previous=0;
+    int crossings=0,count=0;
+    while(pcm.read(reinterpret_cast<char*>(frame.data()),sizeof(frame))){
+        check(std::abs(frame[0]-frame[1])<.000001,"stretch shifted phase between channels");
+        if(previous<0&&frame[0]>=0)++crossings;
+        previous=frame[0];
+        ++count;
+    }
+    check(count==Rate*4/3,"stretched WAV duration is incorrect");
+    check(std::abs(crossings*double(Rate)/count-440)<4,"stretch changed the pitch");
+    check(engine.undoSampleEdit(0,error),error.c_str());
+    check(engine.snapshot().paths[0]==source&&engine.snapshot().edits[0].sourceBpm==120,
+          "undo did not restore the WAV and its BPM");
+    engine.setPlaybackTempo(160);
+    check(engine.editSample(0,SampleEditAction::StretchToTempo,(dir/"edits").u8string(),error),error.c_str());
+    check(std::filesystem::file_size(std::filesystem::u8path(engine.snapshot().paths[0]))==56+(Rate*3/4)*8,
+          "compressed WAV duration is incorrect");
+    check(engine.undoSampleEdit(0,error),error.c_str());
+
+    engine.setPlaybackTempo(80);
+    engine.selectSequence(1);
+    check(engine.snapshot().playbackTempo()==120,"a local edit changed project tempo");
+    engine.addSongStep(0,1);
+    engine.addSongStep(1,1);
+    const auto project=(dir/"tempo.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    check(engine.snapshot().playbackTempo(0)==80&&engine.snapshot().playbackTempo(1)==120,
+          "project did not restore local and inherited tempos");
+    engine.playSong();
+    std::array<float,Block*2> output{};
+    for(int elapsed=0;elapsed<Rate*3;elapsed+=Block)engine.render(output.data());
+    check(engine.snapshot().sequence==0&&engine.snapshot().step==15,"Song switched before the final slow beat");
+    engine.render(output.data());
+    check(engine.snapshot().sequence==1&&engine.snapshot().step==0,"Song did not switch at the next bar");
+    engine.stop();
+    const auto song=dir/"mixed-tempos.wav";
+    check(engine.exportSongWav(song.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(song)==44+5*Rate*6,"Song export used a single tempo");
+}
+
+void testClipProgram(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto source=(directory/"clip-source.wav").u8string();
+    wav(source,Rate,1,4096);
+    const int program=engine.createProgram("Clip test",ProgramType::Clip);
+    check(program>=0&&engine.assignProgramToSequence(0,program),"could not assign Clip program");
+    check(engine.load(0,source,error)&&engine.load(1,source,error),error.c_str());
+    auto edit=engine.snapshot().edits[0];
+    edit.samplePlay=SamplePlayType::NoteOn;
+    engine.setEdit(0,edit);
+    engine.setClipLaunchDivision(4);
+    engine.setPlaying(true);
+    std::array<float,Block*2> output{};
+    engine.render(output.data());
+    engine.trigger(0);
+    engine.release(0);
+    for(int elapsed=Block;elapsed<Rate/2;elapsed+=Block)engine.render(output.data());
+    check(!engine.snapshot().active[0],"Clip launched before the next beat");
+    engine.render(output.data());
+    check(engine.snapshot().active[0],"Clip did not launch on the beat after pad release");
+    for(int frame=0;frame<Rate/4;frame+=Block)engine.render(output.data());
+    check(engine.snapshot().active[0],"toggle Clip stopped after one pass");
+    engine.trigger(0);
+    engine.release(0);
+    for(int frame=0;frame<Rate/2;frame+=Block)engine.render(output.data());
+    check(!engine.snapshot().active[0],"second pad press did not stop the Clip");
+    engine.stop();
+    engine.trigger(1);
+    engine.render(output.data());
+    check(engine.snapshot().active[1],"Clip one-shot did not audition while stopped");
+    for(int frame=Block;frame<Rate/4;frame+=Block)engine.render(output.data());
+    check(!engine.snapshot().active[1],"one-shot Clip began looping");
+
+    engine.setClipLaunchDivision(1);
+    const auto kit=(directory/"clip.kickkit").u8string();
+    const auto project=(directory/"clip.kicklab").u8string();
+    check(engine.saveKit(kit,directory.u8string(),error)&&engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    check(engine.snapshot().program==program&&engine.snapshot().programs[program].type==ProgramType::Clip&&
+          engine.snapshot().programs[program].clipLaunchDivision==1,"project lost Clip setup");
+    engine.resetProject();
+    check(engine.openKit(kit,directory.u8string(),error),error.c_str());
+    check(engine.snapshot().programs[0].type==ProgramType::Clip&&engine.snapshot().programs[0].clipLaunchDivision==1&&
+          engine.snapshot().edits[0].samplePlay==SamplePlayType::NoteOn,"kit lost Clip setup");
+}
+
+void testBarTiming(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    engine.setSequenceBars(3);
+    engine.toggle(0,15);
+    engine.setTimeSignature(2); // 3/4, played as twelve sixteenth notes
+    engine.setBarTempo(1,90);
+    engine.setSequenceSwing(63);
+    check(!engine.insertStepEvent(1,12,false),"accepted a new event outside the meter");
+    const auto project=(directory/"bar-timing.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    {
+        const auto snapshot=engine.snapshot();
+        check(snapshot.sequences[0].meter().stepsPerBar()==12&&snapshot.sequences[0].drum[0][15],
+              "meter or inactive legacy events were lost on reload");
+        check(snapshot.tempoAtBar(0,0)==120&&snapshot.tempoAtBar(0,2)==90,
+              "tempo marker did not carry over to the following bar");
+    }
+    engine.setPlaying(true);
+    std::array<float,Block*2> output{};
+    for(int frames=0;frames<Rate*3/2;frames+=Block)engine.render(output.data());
+    {
+        const auto snapshot=engine.snapshot();
+        check(snapshot.playBar==0&&snapshot.step==11,"3/4 did not end after step twelve");
+    }
+    engine.render(output.data());
+    check(engine.snapshot().playBar==1&&engine.snapshot().step==0,"tempo marker started off the bar");
+    engine.stop();
+    const auto wav=directory/"bar-timing.wav";
+    check(engine.exportCurrentPatternWav(wav.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(wav)==44+(Rate*11/2)*6,"mixed bar timing exported at the wrong length");
+    check(engine.armLoopCapture(2,false,error),error.c_str());
+    check(engine.loopCaptureInfo().total==Rate*7/2,"Looper did not use both bars' tempos");
+    engine.cancelLoopCapture();
+}
+
+void testMidiProgram(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const int program=engine.createProgram("External MIDI",ProgramType::Midi);
+    check(program>=0&&engine.assignProgramToSequence(0,program),"failed to assign MIDI program");
+    engine.setMidiProgram(5,48);
+    std::array<uint32_t,32> midi{};
+    const auto on=[](int note,int velocity){return uint32_t(0x94|(note<<8)|(velocity<<16));};
+    const auto off=[](int note){return uint32_t(0x84|(note<<8));};
+    engine.triggerVelocity(2,0,85);
+    engine.release(2);
+    check(engine.readMidiOutput(midi.data(),int(midi.size()))==2&&midi[0]==on(50,85)&&midi[1]==off(50),
+          "MIDI pads lost channel, note, velocity, or release");
+    const auto held=engine.pressMelody(0,64,60,90,16,false);
+    engine.releaseMelody(held);
+    check(engine.readMidiOutput(midi.data(),int(midi.size()))==2&&midi[0]==on(64,90)&&midi[1]==off(64),
+          "melodic route lost note release");
+    engine.toggle(0,0);
+    StepEvent event;
+    event.velocity=73;
+    event.length=2;
+    engine.setStepEvent(0,0,event,false);
+    engine.setPlaying(true);
+    std::array<float,Block*2> output{};
+    engine.render(output.data());
+    check(engine.readMidiOutput(midi.data(),int(midi.size()))==1&&midi[0]==on(48,73),
+          "sequence did not emit the MIDI event");
+    for(int frame=Block;frame<Rate/8;frame+=Block)engine.render(output.data());
+    check(engine.readMidiOutput(midi.data(),int(midi.size()))==0,"MIDI gate ended after only one step");
+    for(int i=0;i<30;++i)engine.render(output.data());
+    check(engine.readMidiOutput(midi.data(),int(midi.size()))==1&&midi[0]==off(48),
+          "MIDI gate left an external note active");
+    engine.stop();
+    const auto path=(directory/"midi.kicklab").u8string();
+    check(engine.save(path,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(path,error),error.c_str());
+    const auto snapshot=engine.snapshot();
+    check(snapshot.programs[program].type==ProgramType::Midi&&snapshot.programs[program].midiChannel==5&&
+          snapshot.programs[program].midiFirstNote==48,"MIDI program was not saved");
+    check(engine.exportCurrentPatternWav((directory/"offline-midi.wav").u8string(),error),error.c_str());
+    check(engine.readMidiOutput(midi.data(),int(midi.size()))==0,"offline export sent MIDI notes to hardware");
+}
+
+void testAudioRegions(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const int program=engine.createProgram("Timeline",ProgramType::Audio);
+    check(program>=0&&engine.assignProgramToSequence(0,program),"failed to assign Audio program");
+    const auto source=(directory/"audio-region-source.wav").u8string();
+    wav(source,Rate,1,Rate*2,220,9000);
+    check(engine.load(0,source,error),error.c_str());
+    check(engine.addAudioRegion(0,1)==0&&engine.addAudioRegion(0,1)==1,
+          "could not place overlapping regions on one source");
+    check(engine.setAudioRegion(0,{0,1,2,.25,.5})&&engine.setAudioRegion(1,{0,1,2,.5,.5}),
+          "region edit failed");
+    const auto project=(directory/"audio-regions.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    {
+        const auto snapshot=engine.snapshot();
+        const auto& regions=snapshot.sequences[0].audioRegions;
+        check(snapshot.programs[program].type==ProgramType::Audio&&regions.size()==2&&
+              regions[0].step==1&&regions[0].length==2&&regions[0].offset==.25&&regions[0].level==.5,
+              "audio timeline settings changed during save and reload");
+    }
+    std::array<float,Block*2> output{};
+    const auto sounded=[&]{return std::any_of(output.begin(),output.end(),[](float value){return std::abs(value)>.01f;});};
+    engine.setPlaying(true);
+    for(int frame=0;frame<Rate/8;frame+=Block){
+        engine.render(output.data());
+        check(!sounded(),"region started before its timeline position");
+    }
+    engine.render(output.data());
+    check(sounded(),"region was silent at its timeline position");
+    engine.setPlaying(false);
+    engine.render(output.data());
+    check(!sounded(),"paused audio region kept playing");
+    engine.setPlaying(true);
+    engine.render(output.data());
+    check(sounded(),"paused audio region did not resume");
+    for(int i=0;i<60;++i)engine.render(output.data());
+    check(!sounded(),"region played past its duration");
+    engine.stop();
+    check(engine.copyBar(0,0,0,1),"could not duplicate audio regions with their bar");
+    check(engine.snapshot().sequences[0].audioRegions.size()==4,"duplicate bar lost audio regions");
+    check(engine.clearBar(0,1)&&engine.snapshot().sequences[0].audioRegions.size()==2,"clearing bar removed the wrong regions");
+}
+
+void testSliceAssignment(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto source=(directory/"slice-source.wav").u8string();
+    rampWav(source,4096);
+    check(engine.load(4,source,error),error.c_str());
+    int program=-1;
+    check(!engine.assignSampleSlices(4,SampleSplitMode::Equal,4,source,program,error)&&program<0,
+          "failed slice export published a program");
+    const auto manual=directory/"slice-manual";
+    check(engine.splitSampleAtMarkers(4,{.25,.875},manual.u8string(),nullptr,error)==3,
+          "manual markers did not produce three WAVs");
+    check(!engine.splitSampleAtMarkers(4,{.75,.25},manual.u8string(),&program,error)&&program<0,
+          "unordered cuts published a program");
+    const auto folder=directory/"slice-assignment";
+    check(engine.assignSampleSlices(4,SampleSplitMode::Equal,4,folder.u8string(),program,error)==4&&program>=0,
+          "slice assignment did not create an independent program");
+    check(engine.snapshot().paths[4]==source,"assigning slices rewrote the source pad");
+    engine.toggle(4,3);
+    check(engine.assignProgramToSequence(0,program),"could not activate the chopped program");
+    {
+        const auto snapshot=engine.snapshot();
+        for(int pad=0;pad<4;++pad){
+            check(snapshot.layers[pad][0].loaded&&std::abs(snapshot.durations[pad]-1024./Rate)<.00001,
+                  "slice was assigned to the wrong pad or length");
+            check(std::filesystem::u8path(snapshot.paths[pad]).parent_path()==folder,"slice path was not saved");
+        }
+        check(snapshot.pattern[4][3]&&!snapshot.layers[4][0].loaded,"slice program changed pattern events");
+    }
+    const auto project=(directory/"slice-program.kicklab").u8string();
+    const auto kit=(directory/"slice-program.kickkit").u8string();
+    check(engine.save(project,error)&&engine.saveKit(kit,folder.u8string(),error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    check(engine.snapshot().paths[3].find("tranche-04-")!=std::string::npos,"project lost the fourth slice");
+    check(engine.openKit(kit,folder.u8string(),error),error.c_str());
+    std::array<float,Block*2> output{};
+    engine.trigger(3);
+    engine.render(output.data());
+    check(std::any_of(output.begin(),output.end(),[](float value){return std::abs(value)>.05f;}),
+          "assigned slice is silent after kit reload");
+}
+
+void testCustomQLinks(const std::filesystem::path& directory){
+    using Parameter=QLinkParameter;
+    Engine engine;
+    std::string error;
+    check(engine.setQLinkTarget(0,{Parameter::TrackLevel,3}),"could not assign track level");
+    check(engine.setQLinkTarget(14,{Parameter::Pitch,2}),"could not assign pitch on the second bank");
+    check(engine.setQLinkTarget(15,{Parameter::Insert,2,0,0,InsertEffect::Lowpass}),"could not assign an insert");
+    engine.setCustomQLinksEnabled(true);
+    check(engine.setCustomQLink(0,.35,false,2)&&engine.setCustomQLink(14,1,true)&&
+          engine.setCustomQLink(15,.25,false,2),"custom Q-Link did not update its parameter");
+    {
+        const auto state=engine.snapshot();
+        check(state.sequences[0].tracks[3].level==.35&&state.sequences[0].trackAutomation[3].level[2]==350,
+              "track Q-Link did not write the assigned level and automation");
+        check(state.edits[2].semitones==1&&state.edits[2].inserts[0].parameters[0]==.25,
+              "pad Q-Link did not update pitch and FX");
+        const auto& lane=state.sequences[0].effectAutomation[0];
+        check(lane.pad==2&&lane.slot==0&&lane.values[2]==250,"FX Q-Link did not write automation");
+    }
+    engine.setInsertEffect(2,0,InsertEffect::PurestDrive);
+    check(!engine.setCustomQLink(15,.7,false),"Q-Link updated a replacement FX by mistake");
+    const auto project=(directory/"qlinks.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    const auto state=engine.snapshot();
+    check(engine.customQLinksEnabled()&&customQLinkValue(state,0)==.35&&
+          state.programs[0].qLinks[15].effect==InsertEffect::Lowpass&&customQLinkValue(state,15)<0,
+          "project did not restore Q-Link mode, targets or validity");
+    engine.setGroup(1);
+    check(!engine.customQLinksEnabled()&&!engine.setCustomQLink(0,.6,false),
+          "custom Q-Links leaked into another Program");
 }
 void testMelodicRecording(const std::filesystem::path& dir){
     Engine engine;
@@ -678,8 +1021,13 @@ void testSwingAndVariation(const std::filesystem::path& directory){
         const auto snapshot=engine.snapshot();
         const auto& original=snapshot.sequences[0];
         const auto& variation=snapshot.sequences[1];
-        check(std::count(original.drum[2].begin(),original.drum[2].end(),true)==1,"variation changed original notes");
-        check(std::count(variation.drum[2].begin(),variation.drum[2].end(),true)==3,"variation did not add two fills");
+        int originalHits=0,variationHits=0;
+        for(int step=0;step<Steps;++step){
+            originalHits+=original.drum[2][step];
+            variationHits+=variation.drum[2][step];
+        }
+        check(originalHits==1,"variation changed original notes");
+        check(variationHits==3,"variation did not add two fills");
         check(variation.drum[2][0]&&variation.program==original.program,"variation lost source kit or starting hit");
         check(variation.swing==67,"variation lost the source swing");
     }
@@ -741,7 +1089,7 @@ void testSamplingAndSong(const std::filesystem::path& directory){
           "the recorded loop has no audio");
     check(engine.armLoopCapture(1,true,error),error.c_str());
     engine.cancelLoopCapture();
-    check(engine.loopCaptureInfo().state==LoopCaptureState::Empty,"loop cancel left capture armed");
+    check(engine.loopCaptureInfo().state==LoopCaptureState::Ready,"loop cancel discarded the previous take");
     engine.stop();
     engine.addSongStep(0,2);
     engine.addSongStep(1,1);
@@ -754,6 +1102,710 @@ void testSamplingAndSong(const std::filesystem::path& directory){
     check(engine.save(project,error),error.c_str());
     check(engine.open(project,error),error.c_str());
     check(engine.snapshot().edits[0].inserts[0].effect==InsertEffect::PitchNasty,"new effect ID changed on reload");
+}
+
+void testMicroTimingAndWarp(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto sample=(directory/"timing-ramp.wav").u8string();
+    rampWav(sample,200);
+    check(engine.load(0,sample,error),error.c_str());
+    auto edit=engine.snapshot().edits[0];
+    edit.fadeMs=0;
+    engine.setEdit(0,edit);
+    engine.toggle(0,1);
+    auto onset=[&](int offset){
+        engine.stop();
+        StepEvent event;
+        event.timingOffset=offset;
+        engine.setStepEvent(0,1,event);
+        engine.setPlaying(true);
+        std::array<float,Block*2> output{};
+        for(int start=0;start<9000;start+=Block){
+            engine.render(output.data());
+            for(int frame=0;frame<Block;++frame)
+                if(output[2*frame]>.0001f)return start+frame;
+        }
+        return -1;
+    };
+    check(std::abs(onset(-25)-4500)<=2,"advanced drum onset did not follow its offset");
+    check(std::abs(onset(25)-7500)<=2,"delayed drum onset did not follow its offset");
+    engine.stop();
+
+    const auto tone=(directory/"warp-tone.wav").u8string();
+    wav(tone,Rate,1,Rate/2);
+    check(engine.load(0,tone,error),error.c_str());
+    edit=engine.snapshot().edits[0];
+    edit.warp=true;
+    edit.loopSync=true;
+    edit.sourceBpm=120;
+    edit.fadeMs=0;
+    engine.setTempo(60);
+    engine.setEdit(0,edit);
+    engine.trigger(0);
+    std::array<float,Block*2> output{};
+    int crossings=0,lastSound=-1;
+    float previous=0;
+    for(int start=0;start<Rate+Block;start+=Block){
+        engine.render(output.data());
+        for(int frame=0;frame<Block;++frame){
+            const int position=start+frame;
+            const float value=output[2*frame];
+            if(std::abs(value)>.002f)lastSound=position;
+            if(position>=12000&&position<36000&&previous<=0&&value>0)++crossings;
+            previous=value;
+        }
+    }
+    check(lastSound>=Rate-8&&lastSound<Rate,"Warp failed to adapt sample duration");
+    check(crossings>=210&&crossings<=230,"Warp audibly transposed the test tone");
+    engine.stop();
+    edit.warp=false;
+    edit.loopSync=false;
+    edit.lfoShape=3;
+    edit.lfoRate=4;
+    edit.lfoPan=1;
+    engine.setEdit(0,edit);
+    engine.trigger(0);
+    engine.render(output.data());
+    double left=0,right=0;
+    for(int frame=0;frame<Block;++frame){
+        left+=std::abs(output[2*frame]);
+        right+=std::abs(output[2*frame+1]);
+    }
+    check(right>1.&&left<1e-5,"per-voice LFO pan did not reach the audio path");
+    edit.warp=true;
+    engine.setEdit(0,edit);
+    const auto kit=(directory/"warp-kit.kickkit").u8string();
+    const auto project=(directory/"warp-project.kicklab").u8string();
+    check(engine.saveKit(kit,directory.u8string(),error)&&engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    auto state=engine.snapshot();
+    check(state.edits[0].warp&&state.edits[0].lfoShape==3&&state.edits[0].lfoRate==4&&
+          state.sequences[0].drumEvents[0][1].timingOffset==25,"project lost pad modulation or timing");
+    engine.resetProject();
+    check(engine.openKit(kit,directory.u8string(),error),error.c_str());
+    state=engine.snapshot();
+    check(state.edits[0].warp&&state.edits[0].lfoPan==1,"kit lost Warp or modulation");
+}
+
+void testTrackRoutingAndReturns(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto left=(directory/"routed-left.wav").u8string();
+    const auto right=(directory/"routed-right.wav").u8string();
+    wav(left,Rate,1,2048,220,4000);
+    wav(right,Rate,1,2048,330,4000);
+    check(engine.load(0,left,error),error.c_str());
+    const int extra=engine.createProgram("Second kit");
+    check(extra>=0&&engine.assignProgramToSequence(1,extra),"cannot create routed kit");
+    engine.selectSequence(1);
+    check(engine.load(5,right,error),error.c_str());
+    engine.selectSequence(0);
+    check(engine.assignTrackProgram(1,extra,5),"cannot assign track to second kit");
+    check(!engine.deleteProgram(extra),"a Program reachable through a track could be deleted");
+    engine.toggle(0,0);
+    engine.toggle(1,0);
+    engine.setTrackPan(0,-1);
+    engine.setTrackPan(1,1);
+    auto render=[&]{
+        engine.stop();
+        engine.setPlaying(true);
+        std::array<float,Block*2> output{};
+        engine.render(output.data());
+        std::array<double,2> energy{};
+        for(int frame=0;frame<Block;++frame)
+            for(int channel=0;channel<2;++channel)energy[channel]+=std::abs(output[2*frame+channel]);
+        return energy;
+    };
+    const auto dry=render();
+    check(dry[0]>1&&dry[1]>1,"both Programs did not play in the first block");
+    engine.setTrackMute(1,true);
+    const auto muted=render();
+    check(muted[0]>1&&muted[1]<1e-5,"mute did not isolate the routed track");
+    engine.setTrackMute(1,false);
+    engine.setReturnEffect(2,InsertEffect::PurestGain);
+    engine.setReturnLevel(2,.8);
+    engine.setTrackSend(0,2,.75);
+    engine.setTrackSend(1,2,.5);
+    const auto summed=render();
+    check(summed[0]>dry[0]*1.3&&summed[1]>dry[1]*1.2,"shared FX return did not mix both sends");
+    const auto project=(directory/"routed-returns.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    const auto restored=render();
+    check(std::abs(restored[0]-summed[0])<.001&&std::abs(restored[1]-summed[1])<.001,
+          "project did not reproduce the saved track routes and returns");
+    engine.setReturnEffect(2,InsertEffect::PurestGain,3);
+    engine.setReturnParameter(2,0,.4,3);
+    const auto chained=render();
+    check(chained[0]<restored[0]&&chained[0]>dry[0],"the fourth return insert was not in the audio chain");
+    engine.setReturnBypass(2,3,true);
+    const auto bypassed=render();
+    check(std::abs(bypassed[0]-restored[0])<.001,"bypassing the fourth insert disabled the first one");
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    const auto insert=engine.snapshot().returns[2].inserts[3];
+    check(insert.effect==InsertEffect::PurestGain&&insert.bypass&&insert.parameters[0]==.4,
+          "project lost the fourth return insert or its controls");
+    engine.setReturnBypass(2,3,false);
+    const auto restoredChain=render();
+    check(std::abs(restoredChain[0]-chained[0])<.001,"reopened return chain changed its sound");
+}
+
+void testIndependentMelodyTracks(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto sample=(directory/"melodic-tracks.wav").u8string();
+    wav(sample,Rate,1,Rate,240,6000);
+    check(engine.load(0,sample,error),error.c_str());
+    const int second=engine.createProgram("Second melody");
+    check(second>=0&&engine.assignProgramToSequence(1,second),"cannot create the second melody Program");
+    engine.selectSequence(1);
+    check(engine.load(5,sample,error),error.c_str());
+    engine.selectSequence(0);
+    check(engine.assignTrackProgram(1,second,5),"cannot route the second melody Program");
+    engine.setTrackPan(0,-1);
+    engine.setTrackPan(1,1);
+    engine.setPerformanceMode(PerformanceMode::Chromatic);
+    engine.setRootNote(60);
+    check(engine.insertStepEvent(55,4,true),"cannot create a legacy melody");
+    check(engine.selectMelodyTrack(0),"cannot select notes on track 1");
+    check(engine.insertStepEvent(60,0,true)&&engine.insertStepEvent(64,0,true),
+          "cannot make a chord on track 1");
+    check(engine.selectMelodyTrack(1)&&engine.insertStepEvent(67,0,true),
+          "cannot place notes on track 2");
+    StepEvent shifted;
+    shifted.velocity=84;
+    shifted.timingOffset=25;
+    engine.setStepEvent(1,0,shifted,true,67);
+    check(engine.moveStepEvent(1,0,69,1,true,67),"cannot move a note on track 2");
+    check(engine.insertStepEvent(72,0,true),"cannot add the second Program at the first step");
+    const auto measure=[&]{
+        engine.stop();
+        engine.setPlaying(true);
+        std::array<float,Block*2> output{};
+        engine.render(output.data());
+        std::array<double,2> energy{};
+        for(int i=0;i<Block;++i)for(int channel=0;channel<2;++channel)energy[channel]+=std::abs(output[i*2+channel]);
+        return energy;
+    };
+    const auto together=measure();
+    check(together[0]>1&&together[1]>1,"both melodic Programs did not play together");
+    engine.setTrackMute(1,true);
+    const auto muted=measure();
+    check(muted[0]>1&&muted[1]<.0001,"muting one lane did not isolate the other");
+    engine.stop();
+    engine.setTrackMute(1,false);
+    check(engine.copyBar(0,0,0,1),"cannot duplicate a bar with separate melodies");
+    check(engine.clearBar(0,0),"cannot clear the first measure with separate melodies");
+    const auto path=(directory/"melody-tracks.kicklab").u8string();
+    check(engine.save(path,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(path,error),error.c_str());
+    {
+        const auto snapshot=engine.snapshot();
+        const auto& sequence=snapshot.sequences[0];
+        const auto* first=sequence.melodyLane(0);
+        const auto* other=sequence.melodyLane(1);
+        check(sequence.editMelodyTrack==1&&first&&other,"project lost independent lanes or the selected lane");
+        const auto* moved=other->melodyEvent(Steps+1,69);
+        check(!first->melodyEvent(0,60)&&first->melodyEvent(Steps,60)&&first->melodyEvent(Steps,64)&&
+              other->melodyEvent(Steps,72)&&moved&&moved->timingOffset==25&&moved->velocity==84&&
+              sequence.melodyEvent(Steps+4,55),"copy or reload lost notes or changed the legacy melody");
+    }
+    engine.setPlaying(true);
+    std::array<float,Block*2> block{};
+    engine.render(block.data());
+    check(engine.selectMelodyTrack(0),"cannot select track 1 for live recording");
+    const auto first=engine.pressMelody(0,65,60,91,16,true);
+    check(engine.selectMelodyTrack(1),"cannot switch record track while a note is held");
+    const auto other=engine.pressMelody(1,65,60,81,16,true);
+    check(first&&other&&first.step==other.step&&first.id!=other.id,"the same pitch could not be recorded on both tracks");
+    for(int count=0;count<48;++count)engine.render(block.data());
+    engine.releaseMelody(first);
+    for(int count=0;count<24;++count)engine.render(block.data());
+    engine.releaseMelody(other);
+    const auto recorded=engine.snapshot();
+    const auto& sequence=recorded.sequences[0];
+    const auto* one=sequence.melodyLane(0)->melodyEvent(first.step,65);
+    const auto* two=sequence.melodyLane(1)->melodyEvent(other.step,65);
+    check(one&&two&&one->velocity==91&&two->velocity==81&&one->length==2&&two->length==3,
+          "notes with the same pitch shared a record gate or velocity");
+}
+
+void testVoiceEnvelopes(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto source=(directory/"envelope.wav").u8string();
+    wav(source,Rate,1,Rate,440,8000);
+    check(engine.load(0,source,error),error.c_str());
+    auto edit=engine.snapshot().edits[0];
+    edit.fadeMs=0;
+    const auto render=[&]{
+        engine.stop();
+        engine.setEdit(0,edit);
+        engine.trigger(0);
+        std::vector<float> signal;
+        std::array<float,Block*2> block{};
+        for(int i=0;i<Rate/Block;++i){
+            engine.render(block.data());
+            for(int n=0;n<Block;++n)signal.push_back(block[2*n]);
+        }
+        return signal;
+    };
+    const auto energy=[](const auto& signal,int first,int end){
+        double sum=0;
+        for(int i=first;i<end;++i)sum+=signal[i]*signal[i];
+        return sum;
+    };
+    edit.hold=.4;
+    edit.decay=.1;
+    edit.sustain=.02;
+    const auto held=render();
+    check(energy(held,8000,16000)>100*energy(held,22000,30000),
+          "the amplitude hold did not postpone the decay");
+
+    edit.hold=edit.decay=0;
+    edit.sustain=1;
+    edit.pitchDepth=12;
+    edit.pitchEnvelope={0,.5,0,0,.1};
+    const auto pitched=render();
+    int crossings=0;
+    for(int i=1;i<9600;++i)if(pitched[i-1]<=0&&pitched[i]>0)++crossings;
+    check(crossings>=175&&crossings<=177,"the pitch envelope did not sweep the voice by an octave");
+
+    edit.pitchDepth=0;
+    edit.voiceFilter=VoiceFilter::LowPass;
+    edit.cutoffHz=70;
+    edit.filterDepth=1;
+    edit.filterEnvelope={0,.4,.06,0,.1};
+    const auto filtered=render();
+    check(energy(filtered,2000,6000)>20*energy(filtered,23000,27000),
+          "the filter envelope did not close the low-pass after its hold");
+    for(float sample:filtered)check(std::isfinite(sample),"envelope filter produced an invalid sample");
+
+    const auto project=(directory/"envelopes.kicklab").u8string();
+    const auto kit=(directory/"envelopes.kickkit").u8string();
+    check(engine.save(project,error)&&engine.saveKit(kit,directory.u8string(),error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    check(engine.snapshot().edits[0].filterEnvelope.hold==.4,"project lost the filter envelope");
+    engine.resetProject();
+    check(engine.openKit(kit,directory.u8string(),error),error.c_str());
+    const auto restored=engine.snapshot().edits[0];
+    check(restored.voiceFilter==VoiceFilter::LowPass&&restored.cutoffHz==70&&restored.filterDepth==1,
+          "kit lost the pad filter settings");
+}
+
+void testMetronome(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    engine.setTimeSignature(1); // 2/4
+    engine.setMetronome({MetronomeMode::Both,0,1,.6});
+    engine.setRecordArmed(true);
+    engine.setPlaying(true);
+    check(engine.snapshot().countInBeats==2,"count-in did not follow the time signature");
+    std::array<float,Block*2> block{};
+    const auto sounded=[&]{return std::any_of(block.begin(),block.end(),[](float sample){return std::abs(sample)>.005f;});};
+    engine.render(block.data());
+    check(sounded()&&engine.snapshot().step<0,"count-in click or pre-roll transport state is incorrect");
+    check(!engine.recordHit(0,-1,16),"recording inserted a note during count-in");
+    for(int n=Block;n<Rate;n+=Block)engine.render(block.data());
+    check(engine.snapshot().step<0&&engine.snapshot().countInBeats==0,"count-in length was incorrect");
+    engine.render(block.data());
+    check(sounded()&&engine.snapshot().step==0,"recording did not start at the first bar after count-in");
+    check(engine.recordHit(0,-1,16),"recording remained blocked after count-in");
+    engine.stop();
+    engine.setRecordArmed(false);
+    const auto project=(directory/"metronome.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    const auto settings=engine.snapshot().metronome;
+    check(settings.mode==MetronomeMode::Both&&settings.level==.6&&settings.countInBars==1,
+          "project did not restore metronome settings");
+    const auto wavPath=directory/"silent-metronome-export.wav";
+    check(engine.exportCurrentPatternWav(wavPath.u8string(),error),error.c_str());
+    std::ifstream file(wavPath,std::ios::binary);
+    file.seekg(44);
+    const std::vector<char> pcm(std::istreambuf_iterator<char>(file),{});
+    check(!pcm.empty()&&std::all_of(pcm.begin(),pcm.end(),[](char sample){return sample==0;}),
+          "monitoring click leaked into WAV export");
+}
+
+void testLoopHistory(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto source=(directory/"looper-history-source.wav").u8string();
+    wav(source,Rate,1,4096,440,6000);
+    check(engine.load(0,source,error),error.c_str());
+    engine.setTimeSignature(1);
+    engine.toggle(0,0);
+    const auto capture=[&](bool overdub){
+        engine.stop();
+        check(engine.armLoopCapture(1,overdub,error),error.c_str());
+        engine.setPlaying(true);
+        std::array<float,Block*2> samples{};
+        for(int frame=0;frame<Rate;frame+=Block)engine.render(samples.data());
+        check(engine.loopCaptureInfo().state==LoopCaptureState::Ready,"loop did not finish");
+        return engine.saveLoopCapture((directory/"loop-history").u8string(),false,error);
+    };
+    const auto read=[](const std::string& path){
+        std::ifstream file(std::filesystem::u8path(path),std::ios::binary);
+        check(bool(file),"failed to read the saved take");
+        return std::vector<char>(std::istreambuf_iterator<char>(file),{});
+    };
+    const auto original=read(capture(false));
+    const auto overdub=read(capture(true));
+    check(original!=overdub,"overdub did not add to the first take");
+    check(engine.stepLoopHistory(false)&&engine.loopCaptureInfo().canRedo,"could not undo overdub");
+    check(read(engine.saveLoopCapture((directory/"loop-history").u8string(),false,error))==original,
+          "undo did not restore the first take");
+    check(engine.stepLoopHistory(true),"could not redo overdub");
+    check(read(engine.saveLoopCapture((directory/"loop-history").u8string(),false,error))==overdub,
+          "redo did not restore the overdub");
+    engine.stop();
+    check(engine.armLoopCapture(1,true,error),error.c_str());
+    engine.setPlaying(true);
+    std::array<float,Block*2> block{};
+    engine.render(block.data());
+    engine.cancelLoopCapture();
+    check(read(engine.saveLoopCapture((directory/"loop-history").u8string(),false,error))==overdub,
+          "cancelling an incomplete overdub modified the previous take");
+    engine.stop();
+    check(engine.armLoopCapture(MaxCaptureBars,false,error),error.c_str());
+    check(engine.loopCaptureInfo().total==Rate*MaxCaptureBars,"the looper did not accept sixteen measures");
+    engine.clearLoopCapture();
+    check(engine.loopCaptureInfo().state==LoopCaptureState::Empty&&!engine.loopCaptureInfo().canUndo,
+          "clearing looper did not clear capture history");
+}
+
+void testPatternLoopPoints(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    engine.setSequenceBars(4);
+    engine.setSequenceLoop(1,3);
+    engine.selectSequence(1);
+    engine.setSequenceBars(4);
+    engine.setSequenceLoop(3,4);
+    engine.selectSequence(0);
+    engine.setPlaying(true);
+    std::array<float,Block*2> block{};
+    engine.render(block.data());
+    check(engine.snapshot().playBar==1&&engine.snapshot().step==0,"loop did not start at its first measure");
+    engine.queueSequence(1);
+    for(int frames=Block;frames<4*Rate+Block;frames+=Block)engine.render(block.data());
+    const auto transitioned=engine.snapshot();
+    check(transitioned.playing&&transitioned.sequence==1&&transitioned.playBar==3,
+          "queued pattern did not start at its own loop boundary");
+    engine.stop();
+    engine.selectSequence(0);
+
+    const auto project=(directory/"loop-points.kicklab").u8string();
+    check(engine.save(project,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(project,error),error.c_str());
+    const auto state=engine.snapshot();
+    check(state.sequences[0].firstPlaybackBar()==1&&state.sequences[0].endPlaybackBar()==3,
+          "project did not restore the loop points");
+    const auto wavPath=directory/"loop-area.wav";
+    check(engine.exportCurrentPatternWav(wavPath.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(wavPath)==44+4ull*Rate*6,"WAV did not render the loop range");
+    engine.addSongStep(0,1);
+    const auto arrangement=directory/"whole-pattern-in-song.wav";
+    check(engine.exportSongWav(arrangement.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(arrangement)==44+8ull*Rate*6,"Song ignored the full pattern length");
+}
+
+void testLongPattern(const std::filesystem::path& directory){
+    Engine engine;
+    std::string error;
+    const auto source=(directory/"long-pattern-tone.wav").u8string();
+    wav(source,Rate,1,2048);
+    check(engine.load(0,source,error),error.c_str());
+    engine.setTempo(240);
+    engine.setTimeSignature(1); // 2/4
+    engine.setSequenceBars(105);
+    constexpr int last=99*Steps;
+    constexpr int previous=98*Steps;
+    check(engine.insertStepEvent(0,previous,false),"could not edit measure 99");
+    engine.setStepEvent(0,previous,{92,100,1,1,-20},false);
+    engine.setTrackAutomationPoint(0,previous,TrackAutomationParameter::Level,.6);
+    engine.setEffectAutomationPoint(0,0,0,previous,.3);
+    engine.selectMelodyTrack(3);
+    check(engine.insertStepEvent(60,previous+1,true)&&engine.insertStepEvent(64,previous+1,true),
+          "could not edit a polyphonic track above 64 steps");
+    engine.setBarTempo(98,120);
+    check(engine.copyBar(0,98,0,99),"could not copy into measure 100");
+    engine.setViewBar(99);
+    const auto copy=engine.snapshot();
+    const auto& copied=copy.sequences[0];
+    const auto* copyMelody=copied.melodyLane(3);
+    check(copied.bars==100&&copy.pattern[0][0]&&copied.drumEvents[0][last].timingOffset==-20&&
+          copied.drumEvents[0][last].velocity==92&&copied.trackAutomation[0].level[last]==600&&
+          copied.effectAutomation[0].values[last]==300&&copied.barTempos[99]==120&&
+          copyMelody&&copyMelody->melodyEvent(last+1,60)&&copyMelody->melodyEvent(last+1,64),
+          "the copy lost notes, timing, automation or tempo");
+    check(engine.clearBar(0,98),"could not clear the source measure");
+    check(copy.sequences[0].drum[0][previous]&&copy.sequences[0].trackAutomation[0].level[previous]==600,
+          "editing a pattern mutated an earlier snapshot");
+    engine.setSequenceLoop(99,100);
+    engine.setPlaying(true);
+    std::array<float,Block*2> rendered{};
+    engine.render(rendered.data());
+    check(engine.snapshot().playBar==99,"the last measure did not start playing");
+    check(engine.recordHit(1,-1,16,85),"could not record in the last measure");
+    engine.queueSequence(1);
+    for(int frames=Block;frames<Rate+Block;frames+=Block)engine.render(rendered.data());
+    check(engine.snapshot().sequence==1&&engine.snapshot().playing,"long pattern did not chain at its loop boundary");
+    engine.stop();
+    engine.selectSequence(0);
+    engine.setViewBar(99);
+    const auto file=(directory/"hundred-bars.kicklab").u8string();
+    check(engine.save(file,error),error.c_str());
+    {
+        std::ifstream stream(std::filesystem::u8path(file));
+        std::string tag;
+        int version=0;
+        check(bool(stream>>tag>>version)&&tag=="KICKLAB"&&version==30,"long pattern used the old project layout");
+    }
+    engine.resetProject();
+    check(engine.open(file,error),error.c_str());
+    const auto restored=engine.snapshot();
+    const auto& sequence=restored.sequences[0];
+    const auto* restoredMelody=sequence.melodyLane(3);
+    check(restored.viewBar==99&&!sequence.drum[0][previous]&&sequence.drum[0][last]&&
+          sequence.drum[1][last]&&sequence.drumEvents[1][last].velocity==85&&
+          restoredMelody&&restoredMelody->melodyEvent(last+1,64)&&sequence.trackAutomation[0].level[last]==600&&
+          sequence.effectAutomation[0].values[last]==300&&sequence.barTempos[99]==120&&
+          sequence.firstPlaybackBar()==99&&sequence.endPlaybackBar()==100,
+          "the project lost data above measure four");
+
+    const auto loop=directory/"measure-100.wav";
+    check(engine.exportCurrentPatternWav(loop.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(loop)==44+6ull*Rate,"loop WAV omitted the final measure tempo");
+    const auto song=directory/"hundred-bars-song.wav";
+    engine.addSongStep(0,1);
+    check(engine.exportSongWav(song.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(song)==44+6ull*Rate*51,"Song WAV omitted measures beyond four");
+    {
+        std::ifstream stream(song,std::ios::binary);
+        stream.seekg(44+6ull*Rate*50);
+        std::array<char,4096> tail{};
+        stream.read(tail.data(),tail.size());
+        check(bool(stream)&&std::any_of(tail.begin(),tail.end(),[](char value){return value!=0;}),
+              "Song WAV dropped the hit in measure 100");
+    }
+    engine.setSequenceBars(4);
+    check(engine.save(file,error),error.c_str());
+    engine.resetProject();
+    check(engine.open(file,error),error.c_str());
+    engine.setSequenceBars(100);
+    check(engine.snapshot().sequences[0].drum[0][last],
+          "shortening and saving discarded the hidden measure");
+
+    for(int pattern=1;pattern<Sequences;++pattern){
+        engine.selectSequence(pattern);
+        engine.setSequenceBars(100);
+    }
+    const auto full=directory/"sixteen-long-patterns.kicklab";
+    check(engine.save(full.u8string(),error),error.c_str());
+    check(std::filesystem::file_size(full)>4*1024*1024,"fixture did not exceed the old project size cap");
+    check(engine.open(full.u8string(),error),error.c_str());
+    const auto fullState=engine.snapshot();
+    check(std::all_of(fullState.sequences.begin(),fullState.sequences.end(),[](const auto& pattern){
+        return pattern.bars==100;
+    }),"the reopened project lost one of its sixteen long patterns");
+}
+
+void testKickProjectImport(const std::filesystem::path& directory,const std::filesystem::path& original){
+    namespace fs=std::filesystem;
+    auto engine=std::make_unique<Engine>();
+    std::string error;
+    std::vector<std::string> warnings;
+    int examples=0;
+    for(const auto* folder:{"demos","templates"}){
+        for(const auto& item:fs::recursive_directory_iterator(original/folder)){
+            if(item.path().extension()!=".kickPrj")continue;
+            if(!engine->importKickProject(item.path().u8string(),error,warnings))
+                throw std::runtime_error(item.path().u8string()+" : "+error);
+            const auto imported=engine->snapshot();
+            check(imported.tempo==120.&&imported.sequences[0].bars==4&&imported.sequences[0].name=="gg"&&
+                  imported.songLength==0&&warnings.empty(),"published empty KICK example did not open cleanly");
+            ++examples;
+        }
+    }
+    check(examples==10,"native KICK examples missing");
+
+    const auto projectFolder=directory/"project-from-kick";
+    const auto library=directory/"import-wavs";
+    fs::create_directories(projectFolder);
+    fs::create_directories(library/"Nested Pack");
+    const auto wave=library/"Nested Pack"/"Kick & Bass.wav";
+    rampWav(wave.u8string(),4096);
+    const auto region=projectFolder/"Region.wav";
+    wav(region.u8string(),Rate,1,4096);
+    const auto project=projectFolder/"Native.kickPrj";
+    const std::string contents=R"xml(<?xml version="1.0" encoding="UTF-8"?>
+<ROOT name="Fichier KICK" manufacturer="Musictribe" version="0.1">
+ <FILEMANAGER id="media">
+  <ASSETS><FILE id="drum-wave" path="/mnt/sd/Kit/Kick &amp; Bass.wav">
+    <SLICE id="trim" loopStart="512" loopEnd="2048" reverse="1"/>
+  </FILE></ASSETS>
+  <AUDIO><FILE id="region" path="Region.wav"/></AUDIO>
+ </FILEMANAGER>
+ <TEMPOS><TEMPO bpm="120" num="4" den="4" length="4"/><TEMPO bpm="132"/></TEMPOS>
+ <PROGRAMS>
+  <PROGRAM id="drums" type="0" name="Drum &amp; Bass">
+   <CLIPS><CLIP keyNote="36" gain="0.75"><LAYERS><LAYER source="/mnt/sd/Kit/Kick &amp; Bass.wav"/></LAYERS></CLIP></CLIPS>
+  </PROGRAM>
+  <PROGRAM id="keys" type="1" name="Keys">
+   <CLIPS><CLIP keyNote="60" minNote="48" maxNote="71" samplePlay="2"><LAYERS><LAYER source="drum-wave"/></LAYERS></CLIP></CLIPS>
+  </PROGRAM>
+  <PROGRAM id="audio" type="3" name="Regions">
+   <AUDIOS><CLIP source="Region.wav" startTime="48" length="192" level="100" reverse="1"/></AUDIOS>
+  </PROGRAM>
+  <PROGRAM id="midi" type="2" name="Instrument MIDI" midiCh="5"/>
+ </PROGRAMS>
+ <SEQUENCES>
+  <SEQUENCE id="long" name="Formation" length="65" loopStart="64" loopEnd="65">
+   <TRACK name="Kick" program="drums" level="100" pan="-0.25"><NOTELIST>
+    <NOTE id="1" no="36" start="24576" length="48" velocity="99" probability="100" ratchet="2"/>
+    <NOTE id="2" no="36" start="24606" length="24" velocity="75" probability="80" ratchet="1"/>
+   </NOTELIST></TRACK>
+  </SEQUENCE>
+  <SEQUENCE id="local" name="Ailleurs" length="2" isMasterBPM="0">
+   <TEMPOS><TEMPO bpm="100" num="3" den="4"/></TEMPOS>
+   <TRACK name="Mélodie" program="keys"><NOTELIST>
+    <NOTE id="1" no="60" start="0" length="48" velocity="90"/>
+    <NOTE id="2" no="64" start="0" length="48" velocity="80"/>
+   </NOTELIST></TRACK>
+   <TRACK name="Audio" program="audio"><NOTELIST/></TRACK>
+   <TRACK name="Externe" program="midi"><NOTELIST><NOTE id="1" no="69" start="24" length="24" velocity="101"/></NOTELIST></TRACK>
+  </SEQUENCE>
+ </SEQUENCES>
+ <SONGS><song id="song" name="Song"><step id="long" repeat="2"/><step id="local" repeat="1"/></song></SONGS>
+</ROOT>
+)xml";
+    const auto write=[&](const fs::path& path,const std::string& data){
+        std::ofstream out(path,std::ios::binary);
+        out<<data;
+        check(bool(out),"could not write native project fixture");
+    };
+    write(project,contents);
+    if(!engine->importKickProject(project.u8string(),error,warnings,library.u8string()))
+        throw std::runtime_error("KICK import: "+error);
+    const auto state=engine->snapshot();
+    const auto& pattern=state.sequences[0];
+    const auto& second=state.sequences[1];
+    constexpr int first=64*Steps;
+    check(warnings.empty()&&state.programs[0].name=="Drum & Bass"&&pattern.bars==65&&
+          pattern.firstPlaybackBar()==64&&pattern.endPlaybackBar()==65&&state.tempoAtBar(0,64)==132.,
+          "native XML project lost its length, loop, name or tempo");
+    check(pattern.drum[0][first]&&pattern.drumEvents[0][first].velocity==99&&
+          pattern.drumEvents[0][first].length==2&&pattern.drumEvents[0][first].ratchet==2&&
+          pattern.drumEvents[0][first+1].timingOffset==25&&pattern.drumEvents[0][first+1].probability==80&&
+          pattern.tracks[0].pan==-.25&&std::abs(pattern.tracks[0].level-100./127.)<.001,
+          "native drum notes lost timing, dynamics, duration or mix");
+    check(fs::equivalent(fs::u8path(state.paths[0]),wave)&&state.layers[0][0].reverse&&
+          state.edits[0].start==.125&&state.edits[0].end==.5,
+          "sample relinking or source trim did not survive native import");
+    const auto* melody=second.melodyLane(0);
+    const auto* external=second.melodyLane(2);
+    check(second.signature==2&&second.localTempo==100.&&melody&&melody->melodyEvent(0,60)&&
+          melody->melodyEvent(0,64)&&external&&external->melodyEvent(1,69)&&
+          second.tracks[2].programOverride==3&&state.programs[3].midiChannel==5&&
+          state.songLength==2&&state.song[0].sequence==0&&state.song[0].repeats==2&&
+          state.song[1].sequence==1,"native notes, MIDI routing, meter or Song was not imported");
+    check(second.audioRegions.size()==1&&second.audioRegions[0].step==2&&second.audioRegions[0].length==8&&
+          second.tracks[1].programOverride==2,"native Audio region did not follow its Program and track");
+    engine->setPlaying(true);
+    std::array<float,Block*2> rendered{};
+    double peak=0.;
+    for(int block=0;block<5;++block){
+        engine->render(rendered.data());
+        for(float sample:rendered)peak=std::max(peak,std::abs(double(sample)));
+    }
+    check(peak>.02&&engine->snapshot().playBar==64,"the imported loop did not produce audio");
+    engine->stop();
+
+    const auto saved=projectFolder/"Native.kicklab";
+    check(engine->save(saved.u8string(),error),error.c_str());
+    check(engine->open(saved.u8string(),error),error.c_str());
+    check(engine->snapshot().sequences[0].drum[0][first]&&engine->snapshot().sequences[1].audioRegions.size()==1,
+          "converted native project failed to reopen as KICK Lab");
+    std::ifstream originalFile(project,std::ios::binary);
+    check(std::string(std::istreambuf_iterator<char>(originalFile),{})==contents,
+          "native project source was modified");
+
+    auto missing=contents;
+    const std::string sourceName="Kick &amp; Bass.wav";
+    for(size_t pos=0;(pos=missing.find(sourceName,pos))!=std::string::npos;)
+        missing.replace(pos,sourceName.size(),"Missing.wav");
+    const auto broken=projectFolder/"broken.kickPrj";
+    write(broken,missing);
+    check(!engine->importKickProject(broken.u8string(),error,warnings,library.u8string())&&
+          error.find("WAV introuvable")!=std::string::npos&&error.find("Missing.wav")!=std::string::npos&&
+          engine->snapshot().sequences[0].drum[0][first],
+          "missing native audio changed the existing session");
+    write(broken,"<ROOT manufacturer=\"Musictribe\" version=\"0.1\"><SEQUENCES>");
+    check(!engine->importKickProject(broken.u8string(),error,warnings,library.u8string())&&
+          engine->snapshot().sequences[0].bars==65,
+          "malformed XML changed the existing session");
+}
+
+void testVst3AudioBridge(const std::filesystem::path& directory){
+    const auto sample=(directory/"host-kick.wav").u8string();
+    wav(sample,Rate,1,4096);
+    auto engine=std::make_unique<Engine>();
+    std::string error;
+    check(engine->load(0,sample,error),error.c_str());
+    auto bridge=std::make_unique<HostAudio>(*engine);
+    for(double sampleRate:{44100.,48000.,96000.}){
+        bridge->prepare(sampleRate);
+        std::array<float,511> left{},right{};
+        int at=0,firstSignal=-1;
+        double peak=0.;
+        for(int pass=0;pass<14;++pass){
+            const int size=pass%2?511:127;
+            if(pass==0)bridge->note(0,36,110,60);
+            bridge->process(left.data(),right.data(),size);
+            for(int i=0;i<size;++i){
+                check(std::isfinite(left[i])&&std::isfinite(right[i]),"invalid host audio sample");
+                peak=std::max(peak,std::abs(double(left[i])));
+                if(firstSignal<0&&std::abs(left[i])>.001f)firstSignal=at+i;
+            }
+            at+=size;
+        }
+        check(bridge->latency()>0&&firstSignal>=bridge->latency()+55&&peak>.06,
+              "variable host blocks or resampling lost the MIDI hit");
+    }
+    bridge->prepare(48000.);
+    engine->setSequenceBars(4);
+    engine->setSequenceLoop(1,3);
+    check(engine->insertStepEvent(0,2*Steps,false),"could not stage a host-synced note");
+    bridge->clock({136.,4.,96000,true,true},511,true);
+    std::array<float,511> left{},right{};
+    bridge->process(left.data(),right.data(),511);
+    auto snapshot=engine->snapshot();
+    check(snapshot.playing&&snapshot.playBar==2&&snapshot.step==0&&snapshot.hostTempo==136.&&
+          snapshot.tempo==120.,"host tempo or position displaced the project grid");
+    bridge->clock({136.,0.,0,true,true},511,true);
+    bridge->process(left.data(),right.data(),511);
+    snapshot=engine->snapshot();
+    check(snapshot.playBar==1&&snapshot.step==0,"host seek did not restart from the pattern's loop start");
+    bridge->clock({136.,0.,0,false,true},511,true);
+    bridge->process(left.data(),right.data(),511);
+    check(!engine->snapshot().playing,"host stop received but KICK kept running");
+    std::stringstream state;
+    check(engine->save(state,error),error.c_str());
+    check(engine->open(state,error),error.c_str());
+    snapshot=engine->snapshot();
+    check(snapshot.hostTempo==0.&&snapshot.tempo==120.&&snapshot.sequences[0].drum[0][2*Steps],
+          "DAW project state lost the pattern or persisted the host BPM override");
 }
 
 int main(int argc,char**argv){try{
@@ -785,6 +1837,23 @@ int main(int argc,char**argv){try{
     testSwingAndVariation(dir);
     testSamplingAndSong(dir);
     testSampleEditor(dir/"editor");
+    testTempoAndStretch(dir);
+    testClipProgram(dir);
+    testBarTiming(dir);
+    testMidiProgram(dir);
+    testAudioRegions(dir);
+    testSliceAssignment(dir);
+    testCustomQLinks(dir);
+    testMicroTimingAndWarp(dir);
+    testTrackRoutingAndReturns(dir);
+    testIndependentMelodyTracks(dir);
+    testVoiceEnvelopes(dir);
+    testMetronome(dir);
+    testLoopHistory(dir);
+    testPatternLoopPoints(dir);
+    testLongPattern(dir);
+    testVst3AudioBridge(dir);
+    if(argc>2)testKickProjectImport(dir,std::filesystem::u8path(argv[2]));
     testMelodicRecording(dir);
     testPolyphonicMelody(dir);
     testKeygroups(dir);
@@ -962,7 +2031,7 @@ int main(int argc,char**argv){try{
     auto driveThenLow=dry;driveThenLow.inserts[0]=lowThenDrive.inserts[1];driveThenLow.inserts[1]=lowThenDrive.inserts[0];auto secondOrder=measure(driveThenLow);double orderDifference=0;
     for(size_t i=0;i<firstOrder.size();++i)orderDifference+=std::pow(firstOrder[i]-secondOrder[i],2);
     check(orderDifference>dryEnergy*1e-8,"insert slot order does not affect processing order");
-    check(insertEffectCatalog().size()==100,"effect catalog is incomplete");
+    check(insertEffectCatalog().size()==200,"effect catalog is incomplete");
     std::string silentEffects;
     for(const auto& info:insertEffectCatalog()){
         check(info.parameterCount==insertParameterCount(info.effect),"effect parameter count mismatch");
