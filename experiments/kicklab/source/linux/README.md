@@ -28,8 +28,9 @@ cmake -S experiments/kicklab/source -B build && cmake --build build -j4
 ./build/KickLab-Linux --shot ecrans.png
 ```
 
-Maschine+ a une glibc 2.35. Pour elle, compile avec son SDK ou sous Ubuntu 22.04,
-comme le fait `.github/workflows/kicklab-linux.yml`.
+Maschine+ a une glibc 2.35. Pour elle, compile sous Ubuntu 22.04 avec `g++-12`, comme
+le fait `.github/workflows/kicklab-linux.yml`. GCC 11.4 et les versions plus anciennes
+gèrent mal les noms de fichiers accentués ; CMake écarte alors ce programme.
 
 | Option ou variable | Rôle |
 |---|---|

@@ -16,7 +16,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build
         run: |
-          cmake -S experiments/kicklab/source -B build -DCMAKE_BUILD_TYPE=Release
+          # The default GCC 11.4 breaks accented file names.
+          cmake -S experiments/kicklab/source -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=g++-12
           cmake --build build --parallel 4
       - name: Test
         run: |

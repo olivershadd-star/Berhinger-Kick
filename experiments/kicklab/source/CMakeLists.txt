@@ -23,10 +23,24 @@ if(WIN32)
 endif()
 # The same application on two 480x272 displays, for Linux and Maschine+.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    # GCC 11.4 and earlier cannot turn accented file names into paths.
+    if(NOT CMAKE_CROSSCOMPILING)
+        include(CheckCXXSourceRuns)
+        check_cxx_source_runs("#include <filesystem>
+            int main(){return std::filesystem::path(std::wstring(1,wchar_t(0xe9))).string().size()==2?0:1;}" KICK_WIDE_PATHS)
+    elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL 12.3)
+        set(KICK_WIDE_PATHS TRUE)
+    endif()
+endif()
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT KICK_WIDE_PATHS)
+    message(WARNING "KickLab-Linux is skipped: this compiler breaks accented file names. Use GCC 12.3 or newer.")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_executable(KickLab-Linux linux/kick_linux.cpp linux/compat/draw.cpp linux/compat/system.cpp)
     target_include_directories(KickLab-Linux PRIVATE linux/compat)
     target_compile_definitions(KickLab-Linux PRIVATE KICK_FONTS="${CMAKE_CURRENT_SOURCE_DIR}/linux/fonts" KICKLAB_VERSION=L"${PROJECT_VERSION}")
     target_link_libraries(KickLab-Linux PRIVATE kicklab_engine ${CMAKE_DL_LIBS})
+    # The device may have an older C++ library than the build computer.
+    target_link_options(KickLab-Linux PRIVATE -static-libstdc++ -static-libgcc)
     set_property(SOURCE linux/compat/draw.cpp APPEND PROPERTY OBJECT_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/linux/fonts/OpenSans-Regular.ttf;${CMAKE_CURRENT_SOURCE_DIR}/linux/fonts/OpenSans-Semibold.ttf")
     add_custom_command(TARGET KickLab-Linux POST_BUILD
